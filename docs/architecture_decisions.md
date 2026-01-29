@@ -300,6 +300,22 @@ To balance real-time responsiveness with deep understanding, PyXA uses two disti
 
 ---
 
+## 2026-01-29: Action Layer (The Hands)
+
+### Decision: Execution Engine with Safety Wrappers
+
+**Decision**: Implement `src/pyxa/core/execution.py` using `pyautogui` (reliable cross-platform baseline) wrapped in strict safety checks.
+
+**Reasoning**:
+- **Safety**: Every atomic action (click, type, scroll) MUST check `safety.KILL_SWITCH_ENGAGED` before execution.
+- **Library**: `pyautogui` is stable and sufficient for standard OS interaction. `ctypes` reserved for low-level (e.g. game input) if needed later.
+
+**Interface**:
+- `ExecutionEngine` class.
+- Methods: `click(x, y)`, `type_text(text)`, `scroll(dy)`.
+
+---
+
 ## Rationale Summary
 
 ### Why QThread for Agent Loop?
