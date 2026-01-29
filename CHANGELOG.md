@@ -47,3 +47,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **PyWinRT Compatibility**: Updated `SoftwareBitmap` and `CryptographicBuffer` calls to match PyWinRT 3.x API (removed invalid parameters).
 - **Stability**: Resolved `mss` thread-safety crashes and `agent_loop` circular imports.
 - **Dependencies**: Added missing `winrt-Windows.Foundation.Collections`.
+### Added - Cognition & Action Layers (Phase 3 & 4)
+- **Local Brain**: Integrated `llama-cpp-python` with `LlmEngine` (wraps Qwen 2.5 3B GGUF).
+- **Action Primitives**: Implemented `ExecutionEngine` using `pyautogui` (click, type, scroll) wrapped in strict safety checks.
+- **OODA-V Integration**:
+    - Connected Vision → Brain → Hands.
+    - Implemented **pHash Verification** (`imagehash`) to detect screen changes; triggers Self-Correction if diff is 0.
+- **Persona**: Defined "Digital Operator" persona and strict JSON schema in `src/pyxa/brain/prompts.py`.
+
+### Technical Decisions
+- **Compilation**: Successfully compiled `llama-cpp-python` for Window 11 / Python 3.13 via custom `setup_vars.bat`.
+- **Verification**: Used perceptual hashing to confirm action effects without relying on potentially hallucinated OCR text.
