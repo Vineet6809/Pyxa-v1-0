@@ -20,7 +20,7 @@ PyXA adopts a **"Cloud Tools, not Cloud Brain"** architecture where:
 | Layer | Component | Justification |
 |-------|-----------|---------------|
 | GUI | PyQt6 + qfluentwidgets | Native Mica effects, low memory (~50MB vs Electron's 200MB+) |
-| Vision (Fast) | winsdk (Windows.Media.Ocr) | Zero RAM overhead, <200ms latency |
+| Vision (Fast) | PyWinRT (Windows.Media.Ocr) | Zero RAM overhead, <200ms latency |
 | Vision (Deep) | DeepSeek-OCR2 | On-demand loading for document analysis |
 | Avatar | Godot 4 Sidecar | Per-pixel transparency, mouse passthrough |
 | IPC | ZeroMQ (TCP 127.0.0.1:5555) | Low-latency Python↔Godot messaging |
@@ -239,7 +239,7 @@ The Godot avatar runs as a **separate process** (Sidecar architecture). Communic
 To balance real-time responsiveness with deep understanding, PyXA uses two distinct vision backends orchestrated by a single `VisionEngine`.
 
 #### 1. Reflex Vision (The Fast Eye)
-*   **Backend**: `Windows.Media.Ocr` (via `winsdk`)
+*   **Backend**: `Windows.Media.Ocr` (via `winrt`)
 *   **Latency**: <200ms
 *   **Characteristics**:
     *   **Zero-Copy** (when fully optimized): Architecture designed to map numpy arrays directly to IBuffer.

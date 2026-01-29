@@ -33,3 +33,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Technical Decisions
 - **Threading**: Agent loop runs in a dedicated `QThread` to prevent UI freezing.
 - **Zero-Trust**: Safety flag is checked at every iteration of the agent loop.
+
+### Added - Perception Layer
+- **DeepSeek Backend**: Integrated `gradio_client` for DeepSeek-OCR2 access (Zero-Cost Analytical Vision).
+- **WinRT Backend**: Implemented local `Windows.Media.Ocr` support.
+- **Vision Engine**: Orchestrator for switching between FAST (Local) and DEEP (Remote) vision modes.
+
+### Changed
+- **Migration**: Replaced `winsdk` with `winrt` (PyWinRT) packages to support Python 3.13.
+- **Rules**: Amended Project Constitution to reflect PyWinRT usage.
+
+### Fixed
+- **PyWinRT Compatibility**: Updated `SoftwareBitmap` and `CryptographicBuffer` calls to match PyWinRT 3.x API (removed invalid parameters).
+- **Stability**: Resolved `mss` thread-safety crashes and `agent_loop` circular imports.
+- **Dependencies**: Added missing `winrt-Windows.Foundation.Collections`.

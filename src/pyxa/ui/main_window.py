@@ -28,6 +28,8 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, QPoint, QSize, pyqtSignal, QPropertyAnimation, QEasingCurve
 from PyQt6.QtGui import QFont, QColor, QPainter, QBrush, QPen, QLinearGradient, QCursor
 
+from pyxa.core.agent_loop import agent_loop, AgentPhase
+
 # Try to import qfluentwidgets for advanced effects, but fail gracefully
 try:
     from qfluentwidgets import WindowEffect
@@ -89,6 +91,29 @@ class StatusPill(QWidget):
         
         layout.addStretch()
         
+    def update_status(self, phase: str):
+        """Update the visual status based on agent phase."""
+        self._status_text = phase.title()
+        self.label.setText(f"PyXA {self._status_text}")
+        
+        # Color mapping
+        color = "#00e676"  # Ready/Idle (Green)
+        if phase == AgentPhase.OBSERVING.value:
+            color = "#ffeb3b" # Yellow
+        elif phase == AgentPhase.DECIDING.value:
+            color = "#2196f3" # Blue
+        elif phase == AgentPhase.ACTING.value:
+            color = "#ef7a35" # Orange (Rose Gold)
+        elif phase == AgentPhase.VERIFYING.value:
+            color = "#e91e63" # Pink
+        elif phase == AgentPhase.HALTED.value:
+            color = "#f44336" # Red
+            
+        self.dot.setStyleSheet(f"""
+            background-color: {color};
+            border-radius: 5px;
+        """)
+        
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -142,6 +167,16 @@ class PyXAMainWindow(QWidget):
         
         # 5. Shadows
         self._apply_shadow()
+        
+        # 6. Start Agent Loop
+        self._init_agent()
+
+    def _init_agent(self):
+        """Connect and start the OODA-V loop."""
+        self.agent = agent_loop
+        self.agent.phase_changed.connect(self.status_pill.update_status)
+        self.agent.start()
+        print("[UI] Agent Loop Started")
 
     def _position_sidecar(self):
         """Snap to the right side of the primary screen."""
@@ -256,4 +291,3 @@ class PyXAMainWindow(QWidget):
         if event.buttons() == Qt.MouseButton.LeftButton:
             self.move(event.globalPosition().toPoint() - self._drag_position)
             event.accept()
-

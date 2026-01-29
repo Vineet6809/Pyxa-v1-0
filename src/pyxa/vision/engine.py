@@ -6,7 +6,7 @@ Co-ordinates screen capture and OCR backends to produce a
 unified VisionResult for the agent loop.
 
 Modes:
-- FAST (Default): WinRT OCR provided by winsdk (Reflex Vision)
+- FAST (Default): WinRT OCR provided by PyWinRT (Reflex Vision)
 - DEEP: DeepSeek-OCR2 provided by gradio_client (Analytical Vision)
 """
 
@@ -83,7 +83,10 @@ class VisionEngine:
         """Run WinRT OCR."""
         # Ensure engine is ready
         if not winrt_ocr_engine._initialized:
-            await winrt_ocr_engine.initialize()
+            success = await winrt_ocr_engine.initialize()
+            if not success:
+                print("[VISION] ⚠️ OCR Engine initialization failed. Skipping recognition.")
+                return
             
         ocr_blocks = await winrt_ocr_engine.recognize(result)
         

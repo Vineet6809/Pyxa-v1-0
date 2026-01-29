@@ -3,7 +3,7 @@ PyXA Vision Backends - Package Initialization
 
 This package contains OCR backend implementations.
 Currently available:
-- winrt_ocr: Native Windows.Media.Ocr via winsdk (recommended)
+- winrt_ocr: Native Windows.Media.Ocr via PyWinRT (recommended)
 - paddle_ocr: PaddleOCR for cross-platform fallback (future)
 """
 

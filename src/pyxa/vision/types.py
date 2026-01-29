@@ -75,3 +75,14 @@ class VisionResult:
         shape_str = f"{self.width}x{self.height}"
         return f"<VisionResult t={self.timestamp:.2f} res={shape_str} elements={len(self.ui_elements)}>"
 
+
+@dataclass
+class OcrTextBlock:
+    """
+    Represents a detected text block from OCR.
+    """
+    text: str
+    confidence: float
+    bounding_box: BoundingBox
+    line_index: int = 0
+    word_index: int = 0

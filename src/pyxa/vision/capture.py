@@ -43,7 +43,6 @@ class ScreenCapture:
         if self._initialized:
             return
             
-        self._sct = mss.mss()
         self._monitor_idx = 1  # Primary monitor
         self._set_dpi_awareness()
         self._initialized = True
@@ -87,8 +86,9 @@ class ScreenCapture:
         try:
             # 1. Capture via mss (returns raw bytes)
             # mss monitors dict: 1 is primary
-            monitor = self._sct.monitors[monitor_idx]
-            screenshot = self._sct.grab(monitor)
+            with mss.mss() as sct:
+                monitor = sct.monitors[monitor_idx]
+                screenshot = sct.grab(monitor)
             
             # 2. Convert to efficient Numpy array
             # mss returns BGRA natively
@@ -118,7 +118,7 @@ class ScreenCapture:
     
     def close(self):
         """Release resources."""
-        self._sct.close()
+        pass
 
 
 # Module-level singleton

@@ -30,37 +30,25 @@ import numpy as np
 
 # WinRT imports with graceful fallback
 try:
-    from winsdk.windows.media.ocr import OcrEngine, OcrResult, OcrLine, OcrWord
-    from winsdk.windows.graphics.imaging import (
+    from winrt.windows.media.ocr import OcrEngine, OcrResult, OcrLine, OcrWord
+    from winrt.windows.graphics.imaging import (
         SoftwareBitmap, 
         BitmapPixelFormat, 
         BitmapAlphaMode
     )
-    from winsdk.windows.storage.streams import (
+    from winrt.windows.storage.streams import (
         IBuffer,
         DataWriter,
         InMemoryRandomAccessStream
     )
-    from winsdk.windows.security.cryptography import CryptographicBuffer
-    from winsdk.windows.globalization import Language
+    from winrt.windows.security.cryptography import CryptographicBuffer
+    from winrt.windows.globalization import Language
     WINSDK_AVAILABLE = True
 except ImportError:
     WINSDK_AVAILABLE = False
-    print("[VISION] WARNING: winsdk not available. WinRT OCR disabled.")
+    print("[VISION] WARNING: PyWinRT (modular) not available. WinRT OCR disabled.")
 
-from pyxa.vision.types import VisionResult, BoundingBox
-
-
-@dataclass
-class OcrTextBlock:
-    """
-    Represents a detected text block from OCR.
-    """
-    text: str
-    confidence: float
-    bounding_box: BoundingBox
-    line_index: int
-    word_index: int
+from pyxa.vision.types import VisionResult, BoundingBox, OcrTextBlock
 
 
 class WinRTOcrEngine:
@@ -112,7 +100,7 @@ class WinRTOcrEngine:
             True if initialization succeeded
         """
         if not WINSDK_AVAILABLE:
-            print("[OCR] ❌ winsdk not available")
+            print("[OCR] ❌ PyWinRT not available")
             return False
         
         try:
@@ -219,20 +207,17 @@ class WinRTOcrEngine:
             raw_bytes = buffer.tobytes()
             
             # Create IBuffer from byte array
-            # CryptographicBuffer.CreateFromByteArray accepts bytes directly
-            ibuffer: IBuffer = CryptographicBuffer.create_from_byte_array(
-                list(raw_bytes)  # winsdk expects List[int]
-            )
+            # PyWinRT 3.x expects buffer protocol objects (memoryview)
+            ibuffer: IBuffer = CryptographicBuffer.create_from_byte_array(memoryview(raw_bytes))
             
             # Create SoftwareBitmap from buffer
             # Format: BGRA8 (matches mss output)
-            # Alpha: Premultiplied (standard for Windows bitmaps)
+            # PyWinRT 3.x only accepts 4 params (no BitmapAlphaMode)
             bitmap = SoftwareBitmap.create_copy_from_buffer(
                 ibuffer,
                 BitmapPixelFormat.BGRA8,
                 width,
-                height,
-                BitmapAlphaMode.PREMULTIPLIED
+                height
             )
             
             return bitmap

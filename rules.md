@@ -38,5 +38,5 @@ You are the keeper of the project history.
 - **OS:** Windows 11 Native. Use `ctypes` and `pywin32` over heavy wrappers.
 - **UI:** PyQt6 with `qfluentwidgets` (Celestial Glassmorphism `#2c435d`).
 - **Avatar:** Godot 4 Sidecar process (IPC via ZeroMQ).
-- **Vision:** `winsdk` (Windows.Media.Ocr) for fast loop; DeepSeek-OCR2 (Cloud) for slow loop.
+- **Vision:** `PyWinRT` (Windows.Media.Ocr) for fast loop; DeepSeek-OCR2 (Cloud) for slow loop.
 - **Voice:** Kokoro (Local ONNX) + WASAPI Loopback.
