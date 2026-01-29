@@ -9,18 +9,6 @@ Theme: "Celestial Glassmorphism" (#2c435d)
 import sys
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor
-
-# qfluentwidgets provides native Windows 11 Mica effects
-from qfluentwidgets import (
-    FluentWindow,
-    setTheme,
-    setThemeColor,
-    Theme,
-    NavigationItemPosition,
-    FluentIcon,
-)
-from qfluentwidgets.components.widgets.frameless_window import FramelessWindow
 
 from pyxa.ui.main_window import PyXAMainWindow
 
@@ -34,12 +22,7 @@ def main() -> None:
     
     app = QApplication(sys.argv)
     
-    # === Celestial Glassmorphism Theme Configuration ===
-    # Primary color: #2c435d (deep celestial blue)
-    setTheme(Theme.DARK)
-    setThemeColor(QColor("#2c435d"))
-    
-    # Create and show the main window
+    # Create and show the main window (sidecar panel)
     window = PyXAMainWindow()
     window.show()
     
