@@ -1,0 +1,223 @@
+﻿Architectural Specification for PyXA: A Resource-Optimized Digital Operator on Edge Silicon
+1. Executive Summary: The Paradigm of the Embodied Desktop Agent
+The trajectory of human-computer interaction (HCI) is undergoing a fundamental phase transition. For decades, the dominant paradigm has been the direct manipulation of graphical user interfaces (GUIs)—clicking icons, dragging windows, and typing commands. The rise of Large Language Models (LLMs) initially promised to shift this towards conversational interfaces, exemplified by "chatbots" that reside in browser tabs or dedicated applications. However, a chatbot is fundamentally a passive entity; it is a "brain in a jar," disconnected from the user's operational context, unable to see what the user sees, and incapable of acting upon the digital environment.
+PyXA represents the next evolutionary step: the Digital Operator. Unlike a chatbot, a Digital Operator is an embodied, persistent, and active agent. It inhabits the operating system alongside the user, sharing the same visual context and possessing the agency to execute tasks across applications. The design philosophy of PyXA, as outlined in the foundational directives, emphasizes a "presence-based" interaction model where the agent feels like a "companion in the room" rather than a software utility.1 It demands a user interface (UI) that is "Calm, Minimal, and Always-there," avoiding the clamor for attention typical of modern notification systems.1
+However, realizing this vision of a persistent, visually rich, and cognitively capable agent presents a profound engineering challenge when constrained by consumer-grade hardware. The target deployment platform—an Intel Core i5-1235U laptop with 16GB of RAM—imposes strict boundaries on computational resources. This processor, designed for power efficiency in ultrabooks, cannot sustain the heavy tensor operations of server-grade AI without compromising system responsiveness. Furthermore, the requirement for a "Genshin Impact-style" 3D avatar and a "Glassmorphism" UI introduces significant graphical overhead on the integrated Intel Iris Xe GPU.
+This research report delivers a comprehensive architectural blueprint for PyXA. It rejects the industry-standard Electron framework, identifying it as a resource-heavy abstraction layer unsuitable for this constrained environment.2 Instead, it proposes a Tiered Hybrid Architecture:
+1. The Cognitive Core: A quantized local Small Language Model (SLM) like Qwen 2.5 3B, optimized via llama.cpp and Vulkan to utilize the iGPU.1
+2. The Visual Shell: A native PyQt6 interface leveraging qfluentwidgets to access the Windows Desktop Window Manager (DWM) directly for high-performance "Mica" and "Acrylic" Glassmorphism effects.4
+3. The Avatar Engine: A lightweight Godot 4 "sidecar" process, utilizing a specialized viewport to render the 3D character with per-pixel transparency and mouse passthrough, bypassing the limitations of standard widget toolkits.5
+4. The Sensory Loop: A low-latency perception system based on Windows.Media.Ocr for text recognition and Kokoro-82M for emotive, real-time voice synthesis.1
+By strictly adhering to a "Zero-Sum" resource philosophy—where every megabyte of RAM is accounted for—this architecture ensures PyXA operates fluidly within the 8GB effective memory budget available on the target hardware, bridging the gap between high-fidelity anime aesthetics and functional desktop automation.
+________________
+2. Hardware Substrate Analysis: Engineering for the Edge
+To architect a resilient software system, one must first understand the silicon substrate upon which it lives. The Intel Core i5-1235U is not a blank slate; it is a complex landscape of asymmetric cores, shared memory pools, and thermal constraints. A naive implementation that treats this chip as a generic x86 processor will inevitably lead to a sluggish UI, battery drain, and a poor user experience.
+2.1 The Asymmetric Processor: Managing P-Cores and E-Cores
+The i5-1235U utilizes Intel’s hybrid architecture (Alder Lake), featuring a total of 10 cores: 2 Performance-cores (P-cores) and 8 Efficiency-cores (E-cores).1 This bifurcation demands a rigorous threading strategy.
+2.1.1 The Scarcity of Performance Cores
+The two P-cores are the workhorses of the system. They feature high clock speeds and support advanced instruction sets (AVX-512 in some configurations, though often fused off) necessary for rapid matrix multiplication.
+* The Bottleneck: In a standard PyTorch or ONNX Runtime environment, the default behavior is to spawn as many worker threads as there are logical processors. If PyXA allows the LLM inference engine to monopolize all threads, it will saturate the P-cores.
+* Consequence: The operating system (Windows 11) prioritizes the foreground application (the user's web browser or game). If PyXA consumes the P-cores, the user's own applications will stutter. Conversely, if Windows de-prioritizes PyXA, the agent's cognitive latency spikes from milliseconds to seconds.
+* Mitigation Strategy: PyXA must explicitly pin its heavy inference threads. The Execution Controller and LLM Inference (via llama.cpp) should be restricted to using one P-core and four E-cores. This leaves one P-core free for the user's foreground tasks, ensuring the "Operator" never becomes a parasite.1
+2.1.2 The Utility of Efficiency Cores
+The 8 E-cores are designed for throughput-oriented, background tasks. They are ideal for the Perception Layer of PyXA.
+* Task Assignment: I/O polling, such as monitoring the keyboard for the "Kill Switch" hotkey (via pynput) 1, checking for file system changes, and maintaining the WebSocket heartbeat for any cloud connectivity (e.g., to Google Colab via ngrok) 1 should be strictly assigned to E-cores.
+* Screen Hashing: The "Visual Change Detection" module, which computes the Difference Hash (dHash) of the screen to detect UI updates 1, is a perfect candidate for E-cores. It requires integer math rather than heavy floating-point operations, aligning with the E-core's strengths.
+2.2 The Unified Memory Architecture (UMA) Constraint
+The most critical bottleneck for PyXA on this hardware is the 16GB of LPDDR4x RAM. In a UMA system, there is no dedicated Video RAM (VRAM) for the GPU; the system RAM is shared.
+* The "Memory Wall":
+   * Windows 11 Base: ~4.5 GB.
+   * User Workload: A modern browser with 10 tabs consumes ~2.0 GB.
+   * Display Buffer: The Iris Xe graphics reserves ~1–2 GB dynamically for framebuffers and textures.
+   * Remaining Budget: PyXA has a realistic ceiling of ~6–8 GB before it forces the OS to swap memory to the SSD (thrashing). Once thrashing begins, system responsiveness collapses.1
+2.2.1 The "Zero-Sum" Budgeting
+Every asset loaded by PyXA competes directly with the intelligence layer.
+* The Trade-off: A 4K texture for the Avatar consumes roughly 64MB of raw memory (uncompressed RGBA). Loading five such textures consumes 320MB—space that could have stored 10% of the weights of a quantized 3B LLM.
+* Requirement: We must reject high-resolution assets. The Avatar textures must be compressed using BC7 or ASTC formats, and the mesh complexity must be kept low to minimize vertex buffer size. The LLM itself must be quantized to 4-bit (Q4_K_M) to fit within 2.5 GB.1
+2.3 The Graphics Subsystem: Intel Iris Xe
+The Iris Xe is a capable integrated GPU (80 Execution Units), but it is not a number-crunching monster. It lacks the CUDA cores that power the vast majority of AI optimization libraries.
+* Inference Implications: Running PyTorch models directly on the CPU is slow. To use the GPU, PyXA must utilize OpenVINO, Vulkan, or DirectML backends.1 Benchmarks suggest that utilizing the Iris Xe via Vulkan for the LLM (llama.cpp with -ngvl) can double the token generation speed compared to the CPU alone, reaching usable conversational speeds (15–20 tokens/second).1
+* Rendering Implications: The "Glassmorphism" effect (background blur) is computationally expensive on an iGPU. It requires the GPU to sample the screen buffer, apply a multi-pass Gaussian blur, and compose it with the window content. Doing this for a large window area can reduce the frame rate of the entire desktop.
+   * Optimization: We must use Mica material where possible. Mica samples the desktop wallpaper only once, creating a blur-like effect with zero per-frame cost. True Acrylic (sampling live windows behind) should be reserved for small, transient elements like menus or the input bar.7
+________________
+3. The Visual Interface: Architecting "Glassmorphism"
+The user has explicitly requested a "Glassmorphism" UI. This style, popularized by macOS Big Sur and Windows 11, relies on translucency, light borders, and soft shadows to create a sense of depth and hierarchy. Implementing this on Windows requires navigating the complex interaction between the application framework and the Desktop Window Manager (DWM).
+3.1 Framework Selection: The Rejection of Electron
+Web-based frameworks like Electron and Tauri are the default choice for modern UI development due to the ubiquity of HTML/CSS. However, for PyXA, they represent a suboptimal path.
+3.1.1 The Electron Resource Tax
+Electron bundles an entire Chromium browser and Node.js runtime with the application.
+* Memory Footprint: A "Hello World" Electron app consumes ~150–200 MB of RAM.2 For a complex agent with UI rendering, this easily bloats to 500MB+. In our zero-sum memory budget, this is unacceptable waste.
+* Process Overhead: Electron spawns multiple processes (Main, Renderer, GPU). On an i5-1235U, this contributes to thread contention.
+3.1.2 The Transparency Trap (Click-Through Issues)
+Both Electron and Tauri suffer from significant limitations regarding click-through transparency on Windows.8
+* The Issue: To create a non-rectangular UI (like a shaped speech bubble or a character silhouette), the window background must be transparent. However, Windows treats the window as a rectangle. Clicks on the "transparent" pixels are still intercepted by the application, blocking the user from interacting with the desktop below.
+* The Workaround: While Electron has APIs like setIgnoreMouseEvents(true, {forward: true}), they rely on polling the mouse position and dynamically toggling the window's input transparency.9 This introduces latency and is prone to "flickering" or missed clicks, breaking the illusion of the agent being integrated into the desktop.
+3.2 The Native Solution: PyQt6 and Fluent Widgets
+The analysis points to PyQt6 (Python bindings for the Qt framework) as the superior choice for the UI shell.
+* Memory Efficiency: A PyQt6 application typically consumes 40–60 MB of RAM 10, a fraction of Electron's footprint.
+* Native DWM Integration: The library qfluentwidgets wraps the Windows native APIs (specifically SetWindowCompositionAttribute and DwmExtendFrameIntoClientArea) to enable Mica and Acrylic effects directly.4 This delegates the heavy lifting of blur rendering to the Windows DWM, which is highly optimized for the Iris Xe graphics.
+* Input Passthrough: Qt provides the Qt.WindowTransparentForInput flag and allows overriding the nativeEvent handler. This enables PyXA to define precise, pixel-perfect collision masks (setMask) for UI elements, ensuring that clicks on empty space pass through to the desktop instantly without complex polling logic.11
+3.3 Visual Style Specification
+Based on the design document 1, the PyXA UI must be "Calm, Minimal, and Always-there."
+3.3.1 The "Glass" Aesthetic
+To achieve the requested Glassmorphism, the PyQt6 style sheets (QSS) and qfluentwidgets configuration should adhere to the following parameters:
+* Background: Use the Mica effect for the main chat window. This provides a translucent texture that tint-shifts based on the user's wallpaper, feeling native to Windows 11.
+   * Fallback: If Mica is unavailable (e.g., on older Windows 10 builds), fallback to a solid semi-transparent color: rgba(255, 255, 255, 0.85) for light mode or rgba(32, 32, 32, 0.85) for dark mode.13
+* Borders: A subtle, 1-pixel border with low opacity (rgba(255, 255, 255, 0.4)) simulates the edge of a glass pane, defining the UI against complex backgrounds.
+* Shadows: Soft, diffused drop shadows are critical for depth. qfluentwidgets provides native shadow effects that integrate with the Windows shadow caster.14
+3.3.2 Functional Layout
+* Idle State: A floating "pill" widget (approx. 48px height) positioned in the bottom-right. It displays a status icon (e.g., a green dot for active, yellow for processing) and the Avatar.
+* Active State: Upon activation, the pill expands upward into a vertical list of Speech Bubbles.
+   * Bubble Design: Bubbles should use the Acrylic material (Gaussian blur) to distinguish them from the Mica background of the main window.4
+   * Typography: Use Segoe UI Variable, the standard font for Windows 11, to maintain consistency.
+* Interaction Modes: The UI must display the current mode (Chat, Reasoning, Tool, Memory) via small, monochromatic icons that do not distract from the content.1
+________________
+4. The Avatar System: "Genshin-Style" Rendering
+The requirement for a "Genshin-style" Avatar introduces the challenge of rendering high-fidelity 3D graphics on an integrated GPU while simultaneously running an LLM.
+4.1 The Rendering Engine: Godot 4 "Sidecar"
+While PyQt6 is excellent for 2D UI, its 3D capabilities (via QOpenGLWidget) are relatively low-level and lack the sophisticated animation state machines required for a character. We propose using Godot 4 as a dedicated rendering "Sidecar" process.
+4.1.1 Why Godot?
+* Optimized Rendering: Godot 4 is a dedicated game engine. Its Forward+ renderer (Vulkan-based) is optimized for 3D meshes and shaders.
+* Native Transparency: Godot 4 supports display/window/per_pixel_transparency/allowed and display/window/size/transparent project settings out of the box.5 This allows the Godot window to be completely invisible except for the character mesh.
+* Mouse Passthrough: Crucially, Godot exposes DisplayServer.window_set_mouse_passthrough(polygon). This function allows PyXA to update the clickable area of the window every frame to match the 2D projection of the 3D character.6 This solves the "Transparency Trap" that plagues Electron, ensuring the user can click around the character's arm or head to access files on the desktop.
+4.1.2 The "Sidecar" Pattern
+PyXA will operate as two distinct processes:
+1. The Brain (Python): Handles the LLM, Logic, Speech, and Windows API calls.
+2. The Body (Godot): A lightweight executable that only renders the character and plays animations.
+* IPC (Inter-Process Communication): The two processes communicate via a local ZeroMQ (ZMQ) socket or a named pipe.
+   * Python -> Godot: "Play Animation: WAVE", "Set Emotion: HAPPY", "Look At: (x, y)".
+   * Godot -> Python: "Animation Finished", "Clicked Body Part: HEAD". This decoupling ensures that if the Python brain hangs while processing a complex LLM query, the Avatar continues to breathe and blink smoothly, maintaining the illusion of life.1
+4.2 Asset Pipeline: Creating the "Genshin" Look
+The "Genshin Impact" aesthetic is defined by Non-Photorealistic Rendering (NPR), specifically high-quality cel shading.
+4.2.1 Sourcing Models
+HoYoverse officially releases MMD (MikuMikuDance) models of their characters (.pmx format).15 These are high-quality but not optimized for real-time game engines.
+* Polygon Count: MMD models often exceed 50,000–80,000 polygons. For a desktop pet on an Iris Xe, this is too high.
+* Optimization Workflow:
+   1. Import: Use blender_mmd_tools to import the.pmx into Blender.16
+   2. Decimation: Apply a "Decimate" modifier to reduce the poly count to ~15,000–20,000 triangles. Focus reduction on clothing folds and obscured body parts, preserving the face and hands.17
+   3. Atlas Baking: MMD models use dozens of small material files. These must be baked into a single Texture Atlas (e.g., one 2048x2048 texture for the body, one 1024x1024 for the face) to minimize draw calls.18
+4.2.2 The Shader Tech
+To replicate the specific look of Genshin Impact in Godot 4:
+* Lighting Ramp: Use a specialized shader that samples a "Ramp Texture" (a gradient from light to dark) based on the dot product of the surface normal and the light direction. This creates the sharp, controlled transition between light and shadow characteristic of anime.19
+* Rim Light: Implement a Fresnel effect that adds a glow to the edges of the character, separating them from the background wallpaper.
+* Outline: The classic black outline is achieved via the "Inverted Hull" method (a second pass that renders the mesh inside-out and slightly larger). Note: On the Iris Xe, this doubles the geometry load. If performance dips below 60 FPS, this feature should be disabled or replaced with a post-process edge detection filter.
+4.2.3 Converting to VRM
+The processed model should be exported as a VRM file. VRM is the industry standard for 3D avatars (used by VTubers). It standardizes bone names (humanoid rig) and blendshapes (facial expressions).16
+* Integration: Use the V-Sekai/godot-vrm plugin to import the VRM directly into Godot. This plugin automatically handles the complex spring bone physics (for hair and clothes movement) that are essential for a lively character.20
+________________
+5. The Cognitive Core: Intelligence on a Budget
+The "Brain" of PyXA must provide reasoning capabilities without overwhelming the system RAM.
+5.1 Model Selection: Qwen 2.5 3B
+The research identifies Qwen 2.5 3B Instruct as the optimal SLM for this task.1
+* Function Calling: Qwen 2.5 demonstrates superior performance in "Function Calling" benchmarks compared to Llama 3.2 or Phi-3.5. This capability is non-negotiable for a Digital Operator, which must translate natural language ("Open my downloads folder") into structured JSON commands ({"action": "open_folder", "path": "Downloads"}).
+* Resource Profile: At 3 billion parameters, a 4-bit quantized version (Q4_K_M) occupies approximately 2.5 GB of RAM. This fits comfortably within our 8GB available budget while leaving room for the OS and UI.
+5.2 Inference Engine: Llama.cpp with Vulkan
+To run this model on the i5-1235U:
+* Engine: llama.cpp accessed via llama-cpp-python.
+* Acceleration: Configuration must use the Vulkan backend (-ngvl). This offloads the matrix multiplication operations to the Iris Xe GPU. While not as fast as CUDA, benchmarks indicate it can sustain 15–20 tokens per second, which is faster than human reading speed and sufficient for a conversational agent.1
+5.3 Context Management
+With limited RAM, we cannot maintain an infinite context window.
+* Sliding Window: PyXA should maintain a "Short-term Memory" of the last 10–15 turns of conversation.
+* Vector Database (Long-term): For retrieving older information ("What did I work on yesterday?"), use LanceDB. Unlike ChromaDB, which requires a heavy background server process, LanceDB is embedded and serverless, reading vectors directly from disk with zero memory overhead when idle.1
+________________
+6. The Sensory Layer: Auditory and Visual Perception
+A Digital Operator must be able to see and hear.
+6.1 Auditory Interface: High-Fidelity, Low-Latency
+* Text-to-Speech (TTS): Kokoro-82M is the selected engine.1
+   * Architecture: It uses a GAN-based architecture (StyleTTS2) rather than Diffusion. GANs generate audio in a single forward pass, achieving a Real-Time Factor (RTF) of 0.1 on CPUs. This means it generates 10 seconds of audio in just 1 second, ensuring near-instant responses.
+   * Optimization: It should be run via ONNX Runtime to leverage the CPU's vector instructions (AVX2).
+* Speech-to-Text (STT): Faster-Whisper (tiny.en quantized to int8) coupled with Silero VAD. The VAD (Voice Activity Detection) is extremely lightweight (<1ms latency) and ensures the heavy Whisper model is only triggered when speech is actually detected.1
+6.2 Visual Perception: The "Two-Eyed" Strategy
+Continuously capturing and analyzing the screen is the most resource-intensive task. To mitigate this, PyXA employs a tiered vision system.1
+* Reflex Vision (The "Fast Eye"): This uses Windows.Media.Ocr, a native WinRT API.
+   * Cost: Zero additional RAM (shared OS memory).
+   * Speed: Sub-200ms latency.
+   * Use Case: Verifying button clicks, reading UI labels, navigating menus.
+* Analytical Vision (The "Slow Eye"): This uses DeepSeek-OCR2 (3B parameters).
+   * Cost: High (~2.5 GB RAM when loaded).
+   * Speed: 2–5 seconds latency on CPU.
+   * Use Case: Deep document understanding (e.g., "Summarize this PDF," "Parse this Excel sheet").
+   * Lifecycle: This model is not kept in memory. It is dynamically loaded only when a complex visual task is requested and unloaded immediately after to return RAM to the user.
+________________
+7. Implementation Roadmap: The Build Strategy
+Developing PyXA requires a phased approach to ensure stability before complexity.
+Phase 1: The "Hollow" Operator (Foundation)
+* Objective: Establish the Godot avatar overlay and Python IPC.
+* Key Deliverable: A Python script that launches a transparent, borderless Godot window. The Godot window must update its mouse_passthrough_polygon every frame based on the visible pixels of the character model.
+* Success Metric: Clicking "through" the character interacts with the desktop; clicking "on" the character triggers an animation.
+Phase 2: The "Reflex" System (Perception)
+* Objective: Enable the agent to see.
+* Key Deliverable: Integration of the mss library for screen capture and winrt.windows.media.ocr for text reading.
+* Logic: Implement the "Action-Verification" loop. Before PyXA clicks a coordinate, it captures a screen region, runs OCR, and confirms the expected text is present ("Truth-First" principle).
+Phase 3: The "Brain" Connection (Cognition)
+* Objective: Connect Qwen 2.5 3B.
+* Key Deliverable: A llama-cpp-python server running Qwen with Vulkan offloading.
+* Logic: Define the tool schema (JSON) for the OS actions (click, type, scroll) and connect the LLM's output to the Python execution layer.
+Phase 4: The "Soul" (Polish)
+* Objective: Visuals and Voice.
+* Key Deliverable: Implement the Mica background in PyQt6 using qfluentwidgets. Integrate Kokoro-82M for TTS.
+* Polish: Synchronize the Godot avatar's lip-sync (blendshapes) with the visemes generated by Kokoro.
+________________
+8. Conclusion
+Building PyXA on the constrained hardware of an Intel i5-1235U is an exercise in precision engineering. It demands a rejection of the bloated defaults of modern software development—specifically Electron—in favor of a lean, native approach. By leveraging Godot 4 for high-performance 3D rendering, PyQt6 for native Windows UI integration, and Windows Native APIs for perception, it is possible to create a "Digital Operator" that feels alive, responsive, and visually stunning without compromising the user's system performance.
+This architecture does not just meet the requirements; it defines a new standard for efficient, embodied AI on the edge. It proves that with the right architectural choices, the future of AI is not just in the cloud, but localized, personal, and continuously present on the desktop.
+________________
+Citations Table
+
+
+Component
+	Source IDs
+	Relevance
+	Philosophy
+	1
+	Defines "Presence-based," "Calm" UI goals.
+	Hardware
+	1
+	Analysis of i5-1235U P/E cores and Memory Wall.
+	UI Framework
+	2
+	Electron memory costs, Tauri limitations, PyQt6/Fluent functionality.
+	Transparency
+	8
+	Click-through issues in web frameworks vs. Qt solutions.
+	Avatar Engine
+	5
+	Godot 4 transparent window and mouse passthrough capabilities.
+	3D Assets
+	15
+	MMD sourcing, Blender decimation, Texture atlasing.
+	Shaders
+	19
+	Genshin-style toon shading and rim lighting techniques.
+	Cognition
+	1
+	Qwen 2.5 3B selection, Vulkan offloading, RAM budgeting.
+	Voice
+	1
+	Kokoro-82M efficiency (GAN vs Diffusion), Faster-Whisper.
+	Perception
+	1
+	Windows.Media.Ocr native integration, MSS screen capture.
+	Works cited
+1. Windows PyXA MVP Tool Stack Research.txt
+2. Tauri vs Electron JS for desktop apps - amazing memory & disk usage - YouTube, accessed on January 29, 2026, https://www.youtube.com/watch?v=BQrtEglqqGg
+3. Tauri vs. Electron Benchmark: ~58% Less Memory, ~96% Smaller Bundle – Our Findings and Why We Chose Tauri - Reddit, accessed on January 29, 2026, https://www.reddit.com/r/programming/comments/1jwjw7b/tauri_vs_electron_benchmark_58_less_memory_96/
+4. PyQt-Fluent-Widgets/examples/window/settings/setting_interface.py at master - GitHub, accessed on January 29, 2026, https://github.com/zhiyiYo/PyQt-Fluent-Widgets/blob/master/examples/window/settings/setting_interface.py
+5. Godot 4 Tutorial— Partially Clickthrough Window With Transparent Background - Medium, accessed on January 29, 2026, https://medium.com/@chewedgumah/godot-4-partially-clickthrough-window-with-transparent-background-3de637cdf95b
+6. How can I click through the screen while keeping a transparent screen? - Godot Forum, accessed on January 29, 2026, https://forum.godotengine.org/t/how-can-i-click-through-the-screen-while-keeping-a-transparent-screen/64195
+7. qfluentwidgets - PyQt-Fluent-Widgets, accessed on January 28, 2026, https://pyqt-fluent-widgets.readthedocs.io/en/latest/autoapi/qfluentwidgets/index.html
+8. [feat] : Transparent Window Support Click-Through · Issue #13070 · tauri-apps/tauri - GitHub, accessed on January 29, 2026, https://github.com/tauri-apps/tauri/issues/13070
+9. Ignore mouse event on transparent areas · Issue #2090 · tauri-apps/tauri - GitHub, accessed on January 28, 2026, https://github.com/tauri-apps/tauri/issues/2090
+10. What's the memory consumption of pyQT compared to electron apps? - Hacker News, accessed on January 29, 2026, https://news.ycombinator.com/item?id=18068276
+11. Make some elements clickable-through [PyQt6] [W10] [Question] : r/QtFramework - Reddit, accessed on January 29, 2026, https://www.reddit.com/r/QtFramework/comments/ntkwk4/make_some_elements_clickablethrough_pyqt6_w10/
+12. OS X: Clicks on fully transparent parts of windows no longer passes through in Qt 5.6, accessed on January 28, 2026, https://forum.qt.io/topic/63067/os-x-clicks-on-fully-transparent-parts-of-windows-no-longer-passes-through-in-qt-5-6
+13. Glassmorphism CSS Generator - Glass UI, accessed on January 28, 2026, https://ui.glass/generator/
+14. PyQt6-Frameless-Window - PyPI, accessed on January 29, 2026, https://pypi.org/project/PyQt6-Frameless-Window/
+15. How to download Genshin character models!! - HoYoLAB, accessed on January 28, 2026, https://www.hoyolab.com/article/627614
+16. How do I convert PMX to VRM with physics using blender? : r/vtubertech - Reddit, accessed on January 28, 2026, https://www.reddit.com/r/vtubertech/comments/1lpnsyf/how_do_i_convert_pmx_to_vrm_with_physics_using/
+17. Lower The Poly Count of Any Model - YouTube, accessed on January 28, 2026, https://www.youtube.com/watch?v=BDgUrHxeShg
+18. Three.js: Managing memory when using a lot of textures - Stack Overflow, accessed on January 28, 2026, https://stackoverflow.com/questions/38971735/three-js-managing-memory-when-using-a-lot-of-textures
+19. Genshin Impact - VMD Motion file import and export to Unity from Blender - YouTube, accessed on January 28, 2026, https://www.youtube.com/watch?v=0zkffR7-6gU
+20. How to make a vrm avatar make a real pose ? （It is not an issue but more like a suggestion） · Issue #25 · V-Sekai/godot-vrm - GitHub, accessed on January 29, 2026, https://github.com/V-Sekai/godot-vrm/issues/25
+21. I decided to remake my Electron/Vite game in Godot for Next Fest - bad call? - Reddit, accessed on January 29, 2026, https://www.reddit.com/r/godot/comments/1nwzd7f/i_decided_to_remake_my_electronvite_game_in_godot/
+22. Migration Secrets: Choosing Qt, Electron, or Tauri for Desktop Apps 2025 - Software Logic, accessed on January 29, 2026, https://softwarelogic.co/en/blog/migration-secrets-choosing-qt-electron-or-tauri-for-desktop-apps-2025

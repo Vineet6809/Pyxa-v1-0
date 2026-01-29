@@ -1,0 +1,305 @@
+﻿Technical Feasibility and Architectural Specification for PyXA: A Distributed "Cloud Tools" Approach to Desktop Automation
+1. Executive Summary: The Case for Architectural Inversion
+The current trajectory of artificial intelligence agents faces a critical dichotomy: the "Cloud Brain" paradigm, typified by monolithic models like GPT-4o, offers high intelligence but suffers from privacy latency, prohibitive costs, and a fundamental disconnection from local runtime environments; conversely, the "Local Brain" paradigm, while private and responsive, is severely constrained by consumer hardware limitations, specifically Video RAM (VRAM) capacity. A standard consumer workstation—equipped with 16GB to 32GB of RAM and perhaps a mid-tier GPU (e.g., NVIDIA RTX 3060 or 4060)—cannot simultaneously host the triumvirate of models required for a true "Digital Operator": a Vision-Language Model (VLM) for grounding, a Large Language Model (LLM) for reasoning, and a Text-to-Speech (TTS) engine for interaction.
+This report validates and details the implementation of PyXA, a desktop agent designed around a novel architectural inversion: "Cloud Tools, not Cloud Brain." In this model, the executive function—the "Brain"—is retained locally using highly efficient small language models (SLMs), specifically Qwen 2.5 3B Instruct, ensuring strict adherence to the "Human-safe" and "Interruptible" design principles.1 The computationally expensive sensory and actuation modalities are offloaded to ephemeral, free-tier cloud infrastructure.
+Specifically, the "Visual Cortex" is implemented using DeepSeek-OCR2, a 3-billion parameter model utilizing "Visual Causal Flow," hosted on Google Colab via Ngrok. The "Voice Box" is implemented using VoxCPM, a continuous-variable diffusion TTS model, hosted on Hugging Face Spaces and accessed via streaming API.
+Our analysis confirms that this distributed architecture effectively "virtualizes" approximately 24GB to 40GB of VRAM (16GB from Colab’s Tesla T4 + ~16GB from Hugging Face’s A10G/T4 tiers), allowing PyXA to achieve State-of-the-Art (SOTA) perception and vocalization on modest local hardware. While this introduces network latency (increasing the Observation-Action loop from ~500ms to ~3-5 seconds), the trade-off is acceptable for the "deliberate operator" persona, provided that robust synchronization mechanisms—screen hashing, optimistic UI updates, and exponential backoff—are implemented.
+________________
+2. Architectural Philosophy: The "Digital Operator" Mandate
+2.1 Defining the Operator
+The PyXA design document explicitly rejects the classification of "chatbot" or "macro recorder".1 A chatbot exists in a silo; a macro recorder replays coordinate-based sequences without understanding. A Digital Operator must possess three non-negotiable competencies:
+1. Grounding: The ability to perceive the desktop environment not as a stream of pixels, but as a semantic hierarchy of interactable elements (buttons, modals, input fields) with specific coordinates.
+2. Statefulness: The capacity to remember the context of interactions over long durations, distinguishing between transient states (a loading spinner) and terminal states (an error message).
+3. Verification: The rigorous application of a "Truth-first" principle, where no action is assumed successful until visually verified.1
+2.2 The Hardware Bottleneck and the Cloud Tools Solution
+To achieve grounding and verification, an agent requires a vision model capable of "reading" the screen. Traditional OCR (Tesseract) is insufficient for complex UIs as it lacks layout understanding. Modern VLMs (GPT-4V) are highly capable but introduce unacceptable cost and privacy risks when processing constant screenshots. Local VLMs (e.g., Llava, Qwen-VL) compete for the same VRAM needed by the reasoning engine.
+The "Cloud Tools" architecture solves this by treating the cloud not as a decision-maker, but as a peripheral processor.
+* The Brain (Local): Responsible for intent classification, planning, error handling, and privacy filtering. It runs on the metal, ensuring that the logic driving the agent is never dependent on external API availability.
+* The Tools (Cloud): Ephemeral nodes that process sensory data. They are stateless and interchangeable. If Google Colab times out, the tool is essentially "unplugged," and the agent can pause or switch to a backup provider without losing its core state.
+This modularity aligns with the "Modular" and "Recoverable" design principles.1 It allows PyXA to leverage cutting-edge, specialized models like DeepSeek-OCR2 (released Jan 2026) immediately upon their release, without waiting for the local hardware ecosystem to catch up to their computational requirements.
+________________
+3. The Perception Layer: DeepSeek-OCR2 Implementation
+The visual system of PyXA is built upon DeepSeek-OCR2, a model that fundamentally alters the landscape of document and UI understanding. Unlike its predecessors, which treated text extraction as a geometric problem, DeepSeek-OCR2 treats it as a semantic reasoning problem.2
+3.1 DeepSeek-OCR2: Visual Causal Flow
+The core innovation of DeepSeek-OCR2 is the DeepEncoder V2, which introduces the concept of "Visual Causal Flow".4 In traditional OCR, reading order is heuristically determined (typically top-left to bottom-right). This fails in desktop UIs where a notification toast in the bottom right might be the most semantically relevant element ("Save Failed"), or where a sidebar navigation dictates the context of the main content area.
+Visual Causal Flow allows the model to dynamically determine the sequence of information processing based on visual cues, mimicking human attention.6 For PyXA, this means the difference between reading a form as a disjointed list of labels and inputs versus understanding it as a coherent data entry interface.
+* Grounding Capability: DeepSeek-OCR2 supports a dedicated <|grounding|> prompt mode.5 This instructs the model to return bounding box coordinates [x1, y1, x2, y2] linked to specific text entities. This is the "API" through which the Local Brain interacts with the screen.
+3.2 Deployment Strategy: Google Colab as a Perception Server
+Running DeepSeek-OCR2 locally requires substantial resources. The model, at 3 billion parameters, along with its Vision Transformer (ViT) encoder and activation overhead, demands approximately 14-16 GB of VRAM when running in bfloat16 precision.8 This saturates a standard NVIDIA T4 (16GB) and exceeds the capacity of consumer cards like the RTX 3060 (12GB). Therefore, offloading to a dedicated Google Colab T4 instance is a strategic necessity.
+3.2.1 Environment and Quantization
+Google Colab's free tier offers a Tesla T4 GPU. To ensure stability and leave headroom for image preprocessing, we must optimize the deployment.
+* CUDA kernels: DeepSeek-OCR2 relies on custom CUDA kernels that require specific environment matching (CUDA 11.8 or 12.1).10
+* Quantization: While the model can run in FP16, using 4-bit quantization (NF4) via bitsandbytes is highly recommended for the T4 environment.12 This reduces VRAM usage to ~5-6GB, allowing for larger batch sizes (useful if PyXA needs to scan multiple windows simultaneously) or higher resolution input images (up to 1024x1024 or dynamic high-res modes).13
+3.2.2 The Colab "Keep-Alive" Bridge
+A critical challenge with "Cloud Tools" is the ephemeral nature of Colab. The runtime disconnects after periods of inactivity or a 12-hour hard limit.14 PyXA must implement a "Bridge" architecture:
+1. FastAPI Wrapper: We wrap the inference logic in a FastAPI server running on port 8000 inside the notebook.11
+2. Ngrok Tunnel: We use pyngrok to expose this port to the public internet.16
+3. Heartbeat: The local PyXA controller must send a "ping" request every 60 seconds to the Colab endpoint. This traffic prevents the Colab runtime from timing out due to inactivity.14
+Implementation Snippet (Colab Notebook):
+
+
+Python
+
+
+
+
+# Colab Server Setup
+import torch
+from transformers import AutoModel, AutoTokenizer
+from fastapi import FastAPI, UploadFile, File
+from pyngrok import ngrok
+import uvicorn
+import nest_asyncio
+from PIL import Image
+import io
+
+# Initialize Environment
+nest_asyncio.apply()
+
+# Load Model with Trust Remote Code (Required for DeepEncoder V2)
+print("Loading DeepSeek-OCR2...")
+tokenizer = AutoTokenizer.from_pretrained(
+   "deepseek-ai/DeepSeek-OCR-2", 
+   trust_remote_code=True
+)
+# Use 4-bit quantization to fit comfortably on T4
+model = AutoModel.from_pretrained(
+   "deepseek-ai/DeepSeek-OCR-2", 
+   trust_remote_code=True, 
+   torch_dtype=torch.bfloat16, 
+   device_map="auto",
+   load_in_4bit=True 
+)
+model.eval()
+
+app = FastAPI()
+
+@app.post("/ground")
+async def ground_ui(file: UploadFile = File(...)):
+   # Read and convert image
+   content = await file.read()
+   image = Image.open(io.BytesIO(content)).convert("RGB")
+   
+   # Prompt for Grounding/Coordinates
+   prompt = "<image>\n<|grounding|>Parse the UI elements and return coordinates."
+   
+   with torch.no_grad():
+       res = model.infer(
+           tokenizer, 
+           prompt=prompt, 
+           image_file=image, 
+           base_size=1024, 
+           image_size=1024, 
+           crop_mode=True # Essential for high-res desktop text
+       )
+   return {"analysis": res}
+
+# Expose via Ngrok
+ngrok.set_auth_token("YOUR_TOKEN")
+tunnel = ngrok.connect(8000)
+print(f"Perception Node Active: {tunnel.public_url}")
+
+uvicorn.run(app, port=8000)
+
+Note on trust_remote_code=True: This is mandatory as the architecture uses custom modeling files not yet merged into the transformers library.18
+3.3 Latency Analysis: The "Operator" Pace
+The primary trade-off of this architecture is latency.
+* Screenshot Capture (Local): ~100ms.
+* Upload to Colab (Network): ~300ms - 800ms (depending on compression).
+* Inference (T4 GPU): DeepSeek-OCR2 is complex. Processing a 1024x1024 image takes approximately 1.5 to 3.0 seconds.8
+* Download Response: ~50ms.
+* Total Round Trip Time (RTT): ~2.0 - 4.5 seconds.
+This latency profile confirms that PyXA acts as a "deliberate operator." It cannot play video games or react to fleeting pop-ups in real-time. However, for administrative tasks (filling forms, managing files, reading emails), a 3-second perception delay is acceptable and mimics a thoughtful human pace. To mitigate the user experience impact, PyXA should employ Optimistic UI, where the local brain predicts the outcome (e.g., highlighting the button it intends to click) while waiting for the visual confirmation.1
+________________
+4. The Vocalization Layer: VoxCPM Implementation
+A true "digital operator" communicates naturally. VoxCPM (Vox Continuous Pre-trained Model) is selected for its ability to model speech in a continuous latent space, enabling "True-to-Life Zero-Shot Voice Cloning" and highly expressive prosody that adapts to context.19
+4.1 VoxCPM: Beyond Discrete Tokens
+Traditional TTS systems (like VALL-E) discretize speech into tokens, which can lead to quantization artifacts and "robotic" rhythmic glitches. VoxCPM uses a diffusion-based approach to predict continuous speech representations.20 This allows PyXA to:
+* Clone Voices: The user can upload a 3-second sample of their own voice (or a preferred persona), and VoxCPM will synthesize responses in that timbre without fine-tuning.22
+* Express Emotion: Because it models continuous variables, VoxCPM can capture subtle prosodic features like hesitation, excitement, or urgency, which are crucial for a natural interaction loop.
+4.2 Hosting on Hugging Face Spaces
+We leverage Hugging Face Spaces as the compute node for VoxCPM. Specifically, VoxCPM 1.5 (released Dec 2025) offers a higher sampling rate (44.1kHz) and better efficiency.20
+4.2.1 The "Sleeping Space" Challenge
+Free-tier HF Spaces "sleep" after inactivity to save resources. A "cold start" can take 30-60 seconds while the container reloads.
+Mitigation Strategy:
+* Heartbeat: Similar to the Colab bridge, the local PyXA controller must send a "wake-up" ping to the Space periodically.
+* Status Check: The gradio_client can query the status of the Space. If it returns "Starting," PyXA should notify the user locally ("Waking up my voice module...") rather than failing silently.
+4.3 Streaming Audio Pipeline
+To mask the latency of generation, audio must be streamed. We utilize the gradio_client Python library, which supports connecting to Spaces via WebSocket/HTTP interactions.
+The Streaming Implementation: The client.submit() method is non-blocking and returns a Job object that yields outputs as they become available.23
+
+
+Python
+
+
+
+
+# Local Voice Client
+from gradio_client import Client
+import pyaudio
+import threading
+import queue
+
+class VoiceModule:
+   def __init__(self, space_url="openbmb/VoxCPM1.5"):
+       self.client = Client(space_url)
+       self.audio_queue = queue.Queue()
+       self.playing = False
+
+   def stream_speech(self, text, reference_audio=None):
+       # Submit the job to the cloud
+       job = self.client.submit(
+           text,
+           reference_audio,
+           api_name="/generate_stream" # Requires Space to have a streaming endpoint
+       )
+       
+       # Start playback thread
+       if not self.playing:
+           threading.Thread(target=self._playback_worker).start()
+
+       # Consume the stream
+       for audio_chunk in job:
+           # audio_chunk is typically a tuple (sample_rate, data) or file path
+           self.audio_queue.put(audio_chunk)
+
+   def _playback_worker(self):
+       self.playing = True
+       p = pyaudio.PyAudio()
+       # Initialize stream based on VoxCPM 1.5 specs (44.1kHz)
+       stream = p.open(format=pyaudio.paInt16, channels=1, rate=44100, output=True)
+       
+       while self.playing:
+           try:
+               chunk = self.audio_queue.get(timeout=1)
+               stream.write(chunk)
+           except queue.Empty:
+               if self.is_job_complete: break
+       
+       stream.stop_stream()
+       stream.close()
+
+This pipeline ensures that PyXA starts speaking as soon as the first audio chunk is generated (TTFB), masking the total generation time.22
+________________
+5. The Core: Local Brain & Executive Controller
+While the eyes and voice are in the cloud, the "Soul" of PyXA—the Execution Controller—must reside locally. This ensures that the agent remains responsive to interrupts and maintains privacy for its reasoning logic.
+5.1 The Local Brain: Qwen 2.5 3B
+The requirement for a "Local (<=8GB model)" 1 is perfectly met by Qwen 2.5 3B Instruct.
+* Performance: Benchmarks indicate Qwen 2.5 3B outperforms Llama-3.2 3B and even some 7B models in coding and mathematical reasoning.25 This is critical for generating precise JSON coordinates for UI interaction.
+* Resource Efficiency: When quantized to 4-bit (Q4_K_M) using the GGUF format, the model consumes less than 2.0 GB of VRAM.25 This allows it to run on virtually any modern integrated graphics chip or coexist on a GPU alongside the desktop environment without causing stutter.
+* Inference Speed: On a modern CPU (e.g., Intel i5 12th Gen), it achieves ~20-30 tokens per second.25 This is faster than human reading speed and sufficient for real-time planning.
+5.2 The Skill System and Routing
+The Execution Controller acts as a router, directing data between the Local Brain and the Cloud Tools. This implements the "Routing Pattern" for agentic AI.29
+The Control Loop:
+1. Intent Classification:
+   * Input: "Read that error message."
+   * Local Brain: Analyzes prompt. Determines capability needed: Vision.
+   * Action: Controller routes request to DeepSeek-OCR2 (Cloud).
+2. Plan Generation:
+   * Input: OCR JSON Response ({"text": "Connection Failed", "bbox": [100, 200,...]}).
+   * Local Brain: "I see the error. I should click 'Retry'."
+   * Action: Controller executes Mouse.click(100, 200).
+3. Actuation & Verification:
+   * Action: PyXA performs the click.
+   * Verification: PyXA takes a post-action screenshot hash. If it matches the pre-action hash, the click failed. The Local Brain is informed: "State did not change. Retry?"
+5.3 Audio Loopback: The Missing Modality
+To be fully multi-modal, PyXA must "hear" the system audio (e.g., a Zoom meeting or a YouTube video). Standard microphones only capture room audio. Implementation: We utilize PyAudioWPatch.30
+* Mechanism: This library enables WASAPI Loopback on Windows, creating a virtual input device that mirrors the system output.
+* Privacy: This stream is processed locally (e.g., using a tiny Whisper model on CPU) to detect wake words or specific triggers before any data is considered for cloud processing.
+________________
+6. Implementation Challenges and Robustness Strategies
+The "Cloud Tools" architecture introduces fragility: dependency on internet connectivity and third-party service uptime. PyXA must be engineered to handle this gracefully.
+6.1 Reliability Patterns
+* Circuit Breakers: If the Colab Perception Node fails (404/Timeout), PyXA should not crash. It should trigger a Circuit Breaker that switches to a "blind" mode or a local fallback (e.g., Tesseract OCR running on CPU). While Tesseract lacks "Visual Causal Flow," it allows basic text extraction to continue.31
+* Exponential Backoff: Rate limits (HTTP 429) are inevitable with cloud APIs. We implement an exponential backoff decorator for all cloud calls.
+Python
+@backoff.on_exception(backoff.expo, (RateLimitError, ConnectionError), max_tries=5)
+def call_cloud_tool(payload):
+  ...
+
+This ensures the agent pauses and retries progressively rather than spamming the API and getting banned.32
+6.2 Rate Limit Management (Gemini Backup)
+The research indicates that the Google Gemini API (Free Tier) has strict rate limits (RPM) that were recently reduced.34 While PyXA primarily uses DeepSeek-OCR2 on Colab (which has no API rate limit, only compute limits), if the user opts to use Gemini as a "Backup Brain," we must implement API Key Rotation.
+   * Key Rotation Class: A KeyManager class cycles through a list of API keys. If a 429 error is received, it automatically switches to the next key in the pool, effectively multiplying the available throughput.34
+6.3 State Drift and Hashing
+By the time the Cloud Tool returns an analysis (3 seconds later), the screen may have changed.
+   * Screen Hashing: Before sending a screenshot, PyXA computes a perceptual hash (phash). When the analysis returns, it computes a new hash. If the hashes differ significantly (Hamming distance > threshold), the analysis is discarded as "stale," and a re-scan is triggered.1
+________________
+7. Comparative Analysis: Why PyXA Wins
+Feature
+	Cloud Brain (e.g., GPT-4o Wrapper)
+	Local Brain (Standard)
+	PyXA (Cloud Tools)
+	Privacy
+	Low (All data sent to cloud)
+	High (Local processing)
+	Medium-High (Logic local, pixels cloud)
+	Hardware Req
+	Low
+	Extreme (40GB+ VRAM)
+	Low (8GB RAM, integrated GPU ok)
+	Intelligence
+	High
+	Low (unless massive hardware)
+	High (SOTA Vision/Voice via cloud)
+	Latency
+	Medium
+	Low
+	High (Perception) / Low (Reasoning)
+	Cost
+	High (Token costs)
+	High (Hardware cost)
+	Near Zero (Free Tier Compute)
+	PyXA's architecture represents the optimal efficiency frontier for 2026. It leverages the "free lunch" of subsidized cloud compute (Colab/HF) for the heavy lifting while keeping the "soul" of the agent private and locally controlled.
+________________
+8. Conclusion
+The implementation of PyXA using the "Cloud Tools, not Cloud Brain" architecture is strictly feasible and technically sound. By decoupling the sensory organs from the executive brain, we bypass the VRAM bottleneck that has historically crippled local agents.
+DeepSeek-OCR2 provides the necessary semantic understanding of the UI, validated by its "Visual Causal Flow" architecture which is performant on T4 GPUs. VoxCPM provides the necessary human-like interaction layer via streaming diffusion TTS. Qwen 2.5 3B provides the logic.
+While latency remains the primary constraint (~3s perception loop), the proposed mitigations—optimistic UI, local hashing, and asynchronous streaming—render the system highly usable as a "Digital Operator." This architecture transforms the average consumer laptop into a workstation capable of running an agent with the sensory capabilities of a datacenter-class model.
+Recommendation: Proceed immediately with Phase 0 (Foundation), prioritizing the construction of the CloudBridge to stabilize the Ngrok connection to Colab, as this is the linchpin of the entire distributed system.
+________________
+Citations: .4
+Works cited
+   1. Alright — let me ground everything,.txt
+   2. AI company DeepSeek releases document recognition model 'DeepSeek-OCR2', accessed on January 28, 2026, https://sp-edge.com/updates/59162
+   3. DeepSeek-OCR 2: How to Run & Fine-tune Guide | Unsloth Documentation, accessed on January 28, 2026, https://unsloth.ai/docs/models/deepseek-ocr-2
+   4. DeepSeek-OCR 2 Officially Released: Introduces Visual Causal Flow for Document Recognition Closer to Human Logic - AI NEWS, accessed on January 28, 2026, https://news.aibase.com/news/24982
+   5. deepseek-ai/DeepSeek-OCR-2: Visual Causal Flow - GitHub, accessed on January 28, 2026, https://github.com/deepseek-ai/DeepSeek-OCR-2
+   6. DeepSeek-OCR 2 Major Release: AI Masters 'Human Visual Logic,' Interpreting Images Through Causal Flow, accessed on January 28, 2026, https://news.futunn.com/en/post/67946826/deepseek-ocr-2-major-release-ai-masters-human-visual-logic
+   7. How to Use DeepSeek-OCR 2 ? - Apidog, accessed on January 28, 2026, https://apidog.com/blog/use-deepseek-ocr-2-api/
+   8. What hardware or throughput requirements does DeepSeek-OCR have? - Milvus, accessed on January 28, 2026, https://milvus.io/ai-quick-reference/what-hardware-or-throughput-requirements-does-deepseekocr-have
+   9. GPU Requirements Guide for DeepSeek Models (V3, All Variants) - ApX Machine Learning, accessed on January 28, 2026, https://apxml.com/posts/system-requirements-deepseek-models
+   10. ahczhg/DeepSeek-OCR-Colab - Hugging Face, accessed on January 28, 2026, https://huggingface.co/ahczhg/DeepSeek-OCR-Colab
+   11. deepseek-ai/DeepSeek-OCR: Contexts Optical Compression - GitHub, accessed on January 28, 2026, https://github.com/deepseek-ai/DeepSeek-OCR
+   12. Implementing DeepSeek-OCR on Google Colab | by Prashant Pandey - Medium, accessed on January 28, 2026, https://parkneurals.medium.com/implementing-deepseek-ocr-on-google-colab-0ec9a9c9862b
+   13. deepseek-ai/DeepSeek-OCR-2 - Hugging Face, accessed on January 28, 2026, https://huggingface.co/deepseek-ai/DeepSeek-OCR-2
+   14. Use google colab + T4 GPU for small scale training event (~50 participants) - Reddit, accessed on January 28, 2026, https://www.reddit.com/r/GoogleColab/comments/1daszaj/use_google_colab_t4_gpu_for_small_scale_training/
+   15. How to run FastAPI / Uvicorn in Google Colab? - Stack Overflow, accessed on January 28, 2026, https://stackoverflow.com/questions/63833593/how-to-run-fastapi-uvicorn-in-google-colab
+   16. Fast and secure ingress to remote AIs with ngrok, Deepseek, and Ollama, accessed on January 28, 2026, https://ngrok.com/blog/unlock-remote-ai-power-with-ngrok-a-game-changer-for-developers
+   17. Using ngrok with Google Colab, accessed on January 28, 2026, https://ngrok.com/docs/using-ngrok-with/googleColab
+   18. deepseek-ai/DeepSeek-OCR - Hugging Face, accessed on January 28, 2026, https://huggingface.co/deepseek-ai/DeepSeek-OCR
+   19. VoxCPM: Tokenizer-Free TTS for Context-Aware Speech Generation and True-to-Life Voice Cloning - GitHub, accessed on January 28, 2026, https://github.com/OpenBMB/VoxCPM
+   20. openbmb/VoxCPM1.5 - Hugging Face, accessed on January 28, 2026, https://huggingface.co/openbmb/VoxCPM1.5
+   21. VoxCPM download | SourceForge.net, accessed on January 28, 2026, https://sourceforge.net/projects/voxcpm.mirror/
+   22. VoxCPM 1.5: Tokenizer-Free TTS with Voice Cloning | by Mehul Gupta - Medium, accessed on January 28, 2026, https://medium.com/data-science-in-your-pocket/voxcpm-1-5-tokenizer-free-tts-with-voice-cloning-c63059b85882
+   23. Getting Started with the Gradio Python client, accessed on January 28, 2026, https://www.gradio.app/guides/getting-started-with-the-python-client
+   24. gradio/docs · Datasets at Hugging Face, accessed on January 28, 2026, https://huggingface.co/datasets/gradio/docs/viewer/default/train?p=14
+   25. Best Sub-3B GGUF Models for Mid-Range CPUs + 16GB RAM (2025), accessed on January 28, 2026, https://ggufloader.github.io/2025-07-07-top-10-gguf-models-i5-16gb.html
+   26. Qwen/Qwen2.5-3B-Instruct-GGUF - Hugging Face, accessed on January 28, 2026, https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF
+   27. Qwen 2.5 CPU vs GPU comparison : r/LocalLLaMA - Reddit, accessed on January 28, 2026, https://www.reddit.com/r/LocalLLaMA/comments/1fq883g/qwen_25_cpu_vs_gpu_comparison/
+   28. Qwen2.5 Speed Benchmark - Qwen - Read the Docs, accessed on January 28, 2026, https://qwen.readthedocs.io/en/v2.5/benchmark/speed_benchmark.html
+   29. Routing Pattern for Agentic AI with the OpenAI Agents SDK | by Gareth Hallberg - Medium, accessed on January 28, 2026, https://medium.com/@gareth.hallberg_55290/routing-pattern-for-agentic-ai-with-the-openai-agents-sdk-c0d529c45c57
+   30. s0d3s/PyAudioWPatch: PyAudio | PortAudio fork with WASAPI loopback support Record audio from speakers on Windows - GitHub, accessed on January 28, 2026, https://github.com/s0d3s/PyAudioWPatch
+   31. TimmyOVO/deepseek-ocr.rs: Rust multi‑backend OCR/VLM engine (DeepSeek‑OCR, PaddleOCR‑VL, DotsOCR) with DSQ quantization and an OpenAI‑compatible server & CLI – run locally without Python. - GitHub, accessed on January 28, 2026, https://github.com/TimmyOVO/deepseek-ocr.rs
+   32. Hack to managing 429 errors during LLM requests : r/learnprogramming - Reddit, accessed on January 28, 2026, https://www.reddit.com/r/learnprogramming/comments/1ovtow9/hack_to_managing_429_errors_during_llm_requests/
+   33. How to avoid HTTP error 429 (Too Many Requests) python - Stack Overflow, accessed on January 28, 2026, https://stackoverflow.com/questions/22786068/how-to-avoid-http-error-429-too-many-requests-python
+   34. Bypassing Gemini API Rate Limits with Smart Key Rotation in Next.js | by Entekume jeffrey, accessed on January 28, 2026, https://medium.com/@entekumejeffrey/bypassing-gemini-api-rate-limits-with-smart-key-rotation-in-next-js-8acdee9f9550
+   35. Google Gemini API Free Tier: Complete Guide to Limits, Setup & Best Practices (2026), accessed on January 28, 2026, https://www.aifreeapi.com/en/posts/google-gemini-api-free-tier
+   36. jwadow/gemini-api-key-rotator-proxy-server - GitHub, accessed on January 28, 2026, https://github.com/jwadow/gemini-api-key-rotator-proxy-server
+   37. DeepSeek OCR 2: Complete Guide to Running & Fine-tuning in 2026 - DEV Community, accessed on January 28, 2026, https://dev.to/czmilo/deepseek-ocr-2-complete-guide-to-running-fine-tuning-in-2026-3odb
+   38. Integrating DeepSeek-OCR with Python: Step-by-Step Tutorial for Developers - Skywork.ai, accessed on January 28, 2026, https://skywork.ai/blog/integrate-deepseek-ocr-python-step-by-step-tutorial/
+   39. unsloth/Qwen2.5-Coder-3B-Instruct-GGUF - Hugging Face, accessed on January 28, 2026, https://huggingface.co/unsloth/Qwen2.5-Coder-3B-Instruct-GGUF
+   40. Streaming Outputs - Gradio, accessed on January 28, 2026, https://www.gradio.app/guides/streaming-outputs
+   41. Fine-Tuning Qwen2.5-3B-Instruct (GRPO, PEFT) - Kaggle, accessed on January 28, 2026, https://www.kaggle.com/code/ksmooi/fine-tuning-qwen2-5-3b-instruct-grpo-peft
+   42. Implementing DeepSeek-Coder-V2 on Free Google Colab using Ollama - YouTube, accessed on January 28, 2026, https://www.youtube.com/watch?v=XDvTt_TOewU
+   43. [Solved] How I Got DeepSeek-OCR vLLM Working on an RTX 5090 · Issue #240 - GitHub, accessed on January 28, 2026, https://github.com/deepseek-ai/DeepSeek-OCR/issues/240
