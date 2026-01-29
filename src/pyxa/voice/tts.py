@@ -171,6 +171,14 @@ class TtsEngine:
             # Play audio
             if AUDIO_AVAILABLE:
                 try:
+                    # Sanitize shape: (1, N) -> (N,)
+                    audio = np.squeeze(audio)
+                    
+                    # Convert to Stereo if needed (Fix for PaErrorCode -9998)
+                    if len(audio.shape) == 1:
+                        # Stack mono to stereo (N, 2)
+                        audio = np.stack([audio, audio], axis=1)
+                    
                     sd.play(audio, self.sample_rate)
                     sd.wait() # Wait until finished
                 except Exception as playback_e:
