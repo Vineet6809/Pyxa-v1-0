@@ -26,6 +26,8 @@ llama-cpp-python = "^0.3.0"     # Local Brain (GGUF inference)
 gradio_client = "^1.0.0"        # Zero-Cost DeepSeek-OCR2 access
 kokoro-onnx = "^0.3.1"          # Local TTS (ONNX)
 sounddevice = "^0.5.0"          # Audio Playback
+pyaudiowpatch = "^0.2.12"       # WASAPI Loopback Capture
+faster-whisper = "^1.0.0"       # Transcription
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"

@@ -368,3 +368,24 @@ To balance real-time responsiveness with deep understanding, PyXA uses two disti
 - Python maintains all state and logic
 - Simplifies protocol, eliminates sync issues
 - Godot can crash/restart without affecting core loop
+
+---
+
+## 2026-01-29: System Hearing (The Ears)
+
+### Decision: WASAPI Loopback + Faster Whisper
+
+**Decision**: Implement `src/pyxa/voice/ears.py` using `pyaudiowpatch` for system audio capture and `faster_whisper` for local transcription.
+
+**Reasoning**:
+- **Requirement**: "Hear" what the user hears (System Audio), not just microphone input.
+- **Technology**: `pyaudiowpatch` is the only Python library that supports WASAPI Loopback (capturing output device) on Windows without complex compiled drivers.
+- **Engine**: `faster_whisper` (CTranslate2 backend) provides 4x speedup over vanilla OpenAI Whisper, essential for running on a CPU-bound i5-1235U.
+
+**Architecture**:
+- **Capture**: Minimal non-blocking callback pushes raw PCM chunks to a `queue.Queue`.
+- **Processing**: Dedicated thread consumes queue.
+- **VAD**: Energy-based Voice Activity Detection filters out silence to save CPU cycles.
+- **Inference**: Batched audio (>1s) sent to `WhisperModel.transcribe`.
+- **Output**: Transcribed text emitted via callback/signal to the Brain.
+
