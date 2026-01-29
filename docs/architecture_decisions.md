@@ -1,5 +1,11 @@
 # PyXA Architecture Decisions
 
+## Overview
+
+This document records architectural decisions for PyXA, a **Zero-Trust Digital Operator** optimized for the Intel i5-1235U platform. PyXA follows the philosophy that **the system trusts nothing, especially the LLM**.
+
+---
+
 ## 2026-01-29: Project Initialization
 
 ### Decision: Tiered Hybrid Architecture
@@ -26,96 +32,230 @@ PyXA adopts a **"Cloud Tools, not Cloud Brain"** architecture where:
 2. **Zero-Sum Memory**: Total RAM budget ~8GB for all AI components
 3. **Calm UI**: "Celestial Glassmorphism" theme (#2c435d) - minimal, always-there
 
-### Directory Structure
+---
+
+## 2026-01-29: OODA-V Control Loop
+
+### Decision: Zero-Trust OODA-V Architecture
+
+PyXA extends the classic military OODA loop with a critical **Verify** phase:
 
 ```
-Pyxa-v1/
-├── src/pyxa/           # Main Python package
-│   ├── core/           # Execution controller, state machine
-│   ├── ui/             # PyQt6 components, QSS styles
-│   ├── vision/         # OCR wrappers (Windows.Media.Ocr)
-│   ├── ipc/            # ZeroMQ bridge to Godot
-│   └── voice/          # TTS/STT (Kokoro, Faster-Whisper)
-├── godot/              # Avatar sidecar project
-├── docs/               # Architecture documentation
-└── sandbox/            # Windows Sandbox configurations
+┌──────────────────────────────────────────────────────┐
+│                    OODA-V LOOP                       │
+├──────────────────────────────────────────────────────┤
+│                                                      │
+│   ┌─────────┐    ┌─────────┐    ┌─────────┐         │
+│   │ OBSERVE │───▶│ ORIENT  │───▶│ DECIDE  │         │
+│   └─────────┘    └─────────┘    └─────────┘         │
+│        ▲                              │              │
+│        │                              ▼              │
+│   ┌─────────┐    ┌─────────┐    ┌─────────┐         │
+│   │  SELF-  │◀───│ VERIFY  │◀───│   ACT   │         │
+│   │ CORRECT │    └─────────┘    └─────────┘         │
+│   └────┬────┘         │                              │
+│        │              │ Success                      │
+│        │              ▼                              │
+│        └────────▶ Continue                           │
+│                                                      │
+└──────────────────────────────────────────────────────┘
+```
+
+#### Phase Responsibilities
+
+| Phase | Responsibility | Implementation |
+|-------|----------------|----------------|
+| **OBSERVE** | Capture screen via mss + OCR | `vision/` module, pHash |
+| **ORIENT** | Build semantic context, PII redaction | Presidio, context builder |
+| **DECIDE** | Query LLM for atomic action | Qwen-3 3B via llama.cpp |
+| **ACT** | Execute mouse/keyboard primitive | `pyautogui` or `ctypes` |
+| **VERIFY** | Confirm expected effect occurred | pHash comparison |
+| **SELF-CORRECT** | Diagnose failure, retry | LLM-assisted diagnosis |
+
+> [!IMPORTANT]
+> The **VERIFY** phase is the critical differentiator. Standard agents "fire and forget" actions. PyXA re-captures the screen after every action and confirms the expected change occurred. If not, it enters **Self-Correction Mode**.
+
+### Self-Correction Mode
+
+When verification fails, PyXA does NOT proceed blindly:
+
+1. Take fresh screenshot
+2. Query LLM: *"I clicked [X] but [Y] appeared. Diagnose."*
+3. LLM identifies issue (e.g., popup blocking, slow load)
+4. Generate corrective action
+5. Retry (max 3 attempts before escalating to user)
+
+---
+
+## 2026-01-29: Three-Tier Safety Architecture
+
+### Decision: Hardware-Level Kill Switch + Heuristic Safety
+
+> [!CAUTION]
+> Giving AI control over mouse and keyboard carries inherent risk. PyXA implements multiple layers of protection with the philosophy that **safety cannot be bypassed**.
+
+### Tier 1: Global Kill Switch Flag
+
+```python
+# core/safety.py
+KILL_SWITCH_ENGAGED: bool = False  # Global, thread-safe
+
+# Checked at EVERY iteration of the OODA-V loop
+while agent_running:
+    if is_kill_switch_engaged():  # ← First thing checked
+        HALT_IMMEDIATELY()
+```
+
+- **Type**: Global boolean with thread-safe access via mutex
+- **Scope**: Can be set from ANY thread, ANY module
+- **Effect**: Immediately halts agent loop on next iteration
+
+### Tier 2: Hardware Hotkey (Ctrl+Alt+P)
+
+```python
+# Uses pynput for kernel-level keyboard hooks
+from pynput import keyboard
+
+hotkey_listener = keyboard.GlobalHotKeys({
+    '<ctrl>+<alt>+p': engage_kill_switch
+})
+hotkey_listener.start()
+```
+
+- **Implementation**: `pynput` GlobalHotKeys (kernel-level)
+- **Hotkey**: `Ctrl+Alt+P` (configurable)
+- **Behavior**: Fires `engage_kill_switch()` instantly
+- **Priority**: Works even if PyXA window is not focused
+
+### Tier 3: Human Override Detection (Heuristic Safety)
+
+```python
+# core/safety.py - MouseVelocityMonitor
+class MouseVelocityMonitor:
+    VELOCITY_THRESHOLD = 2500  # pixels/second
+    DIRECTION_CHANGES = 3      # rapid changes
+```
+
+**Concept**: When a human "fights" the cursor (high velocity + erratic direction changes), the agent should **voluntarily yield control**.
+
+**Algorithm**:
+1. Track last N mouse positions with timestamps
+2. Calculate instantaneous velocity
+3. Count direction reversals (>90° changes)
+4. If velocity > threshold AND direction_changes ≥ 3 → YIELD
+
+**Result**: Agent pauses and waits for user to stabilize, without requiring explicit kill switch activation.
+
+### Safety State Machine
+
+```
+┌─────────────────────────────────────────────────┐
+│            SAFETY STATE MACHINE                 │
+├─────────────────────────────────────────────────┤
+│                                                 │
+│   ┌────────┐   trigger()   ┌───────────┐       │
+│   │ ARMED  │──────────────▶│ TRIGGERED │       │
+│   └────┬───┘               └───────────┘       │
+│        │                         │              │
+│        │ human override          │ restore()    │
+│        ▼                         ▼              │
+│   ┌─────────┐              ┌────────┐          │
+│   │ YIELDED │              │ ARMED  │          │
+│   └─────────┘              └────────┘          │
+│                                                 │
+└─────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 2026-01-29: Agent Loop and Safety Layer
+## 2026-01-29: ZeroMQ IPC Protocol
 
-### Decision: OODA-V Control Loop
+### Decision: PUB/SUB Pattern for Godot Avatar
 
-PyXA implements a **Zero-Trust** control paradigm. The LLM is never trusted; the system verifies everything.
+The Godot avatar runs as a **separate process** (Sidecar architecture). Communication is **one-way** (Python → Godot).
 
-```mermaid
-graph LR
-    O[Observe] --> R[Orient/Reason]
-    R --> D[Decide]
-    D --> A[Act]
-    A --> V[Verify]
-    V -->|Success| O
-    V -->|Failure| SC[Self-Correct]
-    SC --> O
+### Architecture
+
+```
+┌──────────────────┐         ┌──────────────────┐
+│   Python PyXA    │         │   Godot Avatar   │
+│                  │  ZMQ    │                  │
+│  ┌────────────┐  │  PUB    │  ┌────────────┐  │
+│  │ GodotBridge│══╬════════▶╬══│   ZMQ SUB  │  │
+│  └────────────┘  │  JSON   │  └────────────┘  │
+│                  │         │                  │
+└──────────────────┘         └──────────────────┘
 ```
 
-#### Loop Phases
+### Protocol Details
 
-| Phase | Responsibility | Implementation |
-|-------|----------------|----------------|
-| **Observe** | Capture screen state via OCR/hashing | `vision/` module |
-| **Orient/Reason** | Process data, identify context | LLM or rule-based |
-| **Decide** | Plan next atomic action | LLM function call |
-| **Act** | Execute mouse/keyboard action | `core/agent_loop.py` |
-| **Verify** | Confirm action succeeded | pHash comparison |
+| Property | Value |
+|----------|-------|
+| **Pattern** | PUB/SUB (Publisher/Subscriber) |
+| **Transport** | TCP |
+| **Endpoint** | `tcp://127.0.0.1:5555` |
+| **Serialization** | JSON |
+| **Direction** | One-way (Python → Godot) |
 
-### Decision: Safety Layer Architecture
+### Message Types
 
-The safety system has **three tiers**:
+| Type | Purpose | Payload Example |
+|------|---------|-----------------|
+| `state_update` | Change avatar visual state | `{"state": "thinking"}` |
+| `emotion` | Trigger emotional expression | `{"emotion": "confused", "intensity": 0.8}` |
+| `animation` | Play specific animation | `{"animation": "wave", "loop": false}` |
+| `audio_cue` | TTS sync signal | `{"cue": "start", "duration_ms": 1500}` |
+| `shutdown` | Graceful exit request | `{"reason": "Python exiting"}` |
 
-1. **Kill Switch** (`Ctrl+Alt+P`): Hardware-level hotkey that instantly halts all execution
-2. **KILL_SWITCH_ENGAGED Flag**: Global boolean checked at every loop iteration
-3. **Human Override Detection**: (Future) Detect erratic mouse movements indicating user conflict
-
-#### Safety Flow
-
-```python
-# Pseudocode for safety check
-while agent_running:
-    if KILL_SWITCH_ENGAGED:
-        suspend_execution()
-        notify_user("Agent halted by kill switch")
-        break
-    
-    if not safety_layer.is_safe():
-        yield_control()
-        continue
-    
-    execute_ooda_v_cycle()
-```
-
-### Decision: ZeroMQ IPC Protocol
-
-The Godot avatar sidecar communicates via ZeroMQ REQ/REP pattern:
-
-- **Endpoint**: `tcp://127.0.0.1:5555`
-- **Timeout**: 3 seconds
-- **Message Format**: JSON
+### Message Format
 
 ```json
-// Python -> Godot
-{"type": "state_update", "state": "OBSERVING", "context": "..."}
-{"type": "animation", "action": "play", "name": "thinking"}
-
-// Godot -> Python
-{"status": "ok"}
-{"status": "error", "message": "..."}
+{
+  "type": "state_update",
+  "payload": {
+    "state": "thinking"
+  },
+  "timestamp": 1738123456.789,
+  "sequence": 42
+}
 ```
 
-### Rationale
+### Avatar State Mapping
 
-- **QThread for Agent Loop**: Keeps UI responsive while agent runs
-- **Placeholder sleeps**: Allow testing loop structure before real implementation
-- **IPC stub**: Enable avatar integration without blocking core development
+| Agent Phase | Avatar State | Visual Feedback |
+|-------------|--------------|-----------------|
+| `idle` | IDLE | Gentle floating bob |
+| `observing` | OBSERVING | Looking around, yellow eye glow |
+| `deciding` | THINKING | Concentrated, blue spin effect |
+| `acting` | ACTING | Purposeful movement |
+| `halted` | ERROR | Concerned expression |
 
+---
+
+## Rationale Summary
+
+### Why QThread for Agent Loop?
+
+- PyQt6's event loop must remain responsive for UI updates
+- Agent loop runs potentially blocking operations (LLM inference, OCR)
+- QThread allows signals/slots for clean communication
+
+### Why pynput for Kill Switch?
+
+- Kernel-level hooks work even when app not focused
+- Cross-platform compatible (Windows/Linux/Mac)
+- GlobalHotKeys is non-blocking, runs in separate thread
+
+### Why ZeroMQ over Sockets/Pipes?
+
+- Built-in PUB/SUB pattern (no custom protocol needed)
+- Non-blocking sends (fire-and-forget)
+- Language-agnostic (GDScript bindings available)
+- Battle-tested for IPC use cases
+
+### Why One-Way Communication?
+
+- Godot is "dumb renderer" - just displays what it's told
+- Python maintains all state and logic
+- Simplifies protocol, eliminates sync issues
+- Godot can crash/restart without affecting core loop
