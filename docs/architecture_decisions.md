@@ -232,6 +232,57 @@ The Godot avatar runs as a **separate process** (Sidecar architecture). Communic
 
 ---
 
+## 2026-01-29: Perception Layer (Vision Engine)
+
+### Decision: Dual-Engine Architecture ("Two-Eyed" Approach)
+
+To balance real-time responsiveness with deep understanding, PyXA uses two distinct vision backends orchestrated by a single `VisionEngine`.
+
+#### 1. Reflex Vision (The Fast Eye)
+*   **Backend**: `Windows.Media.Ocr` (via `winsdk`)
+*   **Latency**: <200ms
+*   **Characteristics**:
+    *   **Zero-Copy** (when fully optimized): Architecture designed to map numpy arrays directly to IBuffer.
+    *   **Native**: Uses OS-provided OCR engine (offline, privacy-safe).
+    *   **Use Case**: Real-time loop (Observe phase), checking for UI changes, reading simple text.
+*   **Constraint**: Requires Windows 10/11 and language packs.
+
+#### 2. Analytical Vision (The Deep Eye)
+*   **Backend**: DeepSeek-OCR2 (via `gradio_client` to HF Spaces)
+*   **Latency**: 2-5+ seconds
+*   **Characteristics**:
+    *   **High Intelligence**: Understands structure, markdown, formulas, and complex layouts.
+    *   **Remote**: Uses Hugging Face Spaces (Zero-Cost approach).
+    *   **Use Case**: Document summarization, complex reasoning when Reflex fails.
+*   **Constraint**: Network dependency, slower.
+
+### Vision Pipeline
+
+```
+┌──────────────┐      ┌──────────────┐
+│  Screen      │─────▶│ VisionEngine │
+│  Capture     │      └──────┬───────┘
+└──────────────┘             │
+                             ▼
+                  ┌─────────────────────┐
+                  │    Decision Logic   │
+                  └──────────┬──────────┘
+             (Default)       │        (On Demand)
+            ┌────────────────┴────────────────┐
+            ▼                                 ▼
+    ┌───────────────┐                 ┌───────────────┐
+    │ Reflex Vision │                 │ Analytical    │
+    │ (WinRT OCR)   │                 │ Vision        │
+    └───────────────┘                 │ (DeepSeek)    │
+            │                         └───────────────┘
+            ▼                                 ▼
+    ┌─────────────────────────────────────────────────┐
+    │                  VisionResult                   │
+    └─────────────────────────────────────────────────┘
+```
+
+---
+
 ## Rationale Summary
 
 ### Why QThread for Agent Loop?
