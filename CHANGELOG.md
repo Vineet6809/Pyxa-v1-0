@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `rules.md`: Project Constitution.
     - `docs/architecture_decisions.md`: Comprehensive design docs.
     - `run.py`: Root entry point script.
+- **Advanced Safety**:
+    - `pynput` integration for kernel-level `Ctrl+Alt+P` kill switch.
+    - `MouseVelocityMonitor` for Human Override detection (Heuristic Safety).
+- **Core Logic**:
+    - Full OODA-V implementation with **Self-Correction Loop**.
+    - ZeroMQ PUB/SUB implementation for one-way avatar communication.
 
 ### Changed
 - Replaced `qfluentwidgets` dependency with custom frameless implementation logic (though dependency remains in toml for future use provided by user).
