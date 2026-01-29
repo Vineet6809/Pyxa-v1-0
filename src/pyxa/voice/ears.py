@@ -30,7 +30,7 @@ class EarEngine:
     Uses a Non-Blocking Callback -> Queue -> Trascription Thread architecture.
     """
     
-    def __init__(self, model_size="tiny.en", device="cpu", compute_type="int8"):
+    def __init__(self, model_size="small.en", device="cpu", compute_type="int8"):
         self.running = False
         self.audio_queue = queue.Queue()
         self.model = None
@@ -43,8 +43,8 @@ class EarEngine:
         self.compute_type = compute_type
         
         # VAD Parameters
-        self.energy_threshold = 0.01  # Simple energy checks
-        self.silence_duration = 1.0   # Seconds of silence to trigger transcribe
+        self.energy_threshold = 0.002  # Tuned for Microphone (Sensitivity High)
+        self.silence_duration = 2.0    # Wait longer before cutting (was 1.0)
         self.buffer = []              # Accumulates audio chunks
         self.last_speech_time = time.time()
         
@@ -216,7 +216,22 @@ class EarEngine:
             # Loopback is 48kHz. Re-sampling is recommended.
             # For MVP, assume Whisper handles it or we do simple decimation.
             
-            segments, info = self.model.transcribe(audio_np, beam_size=5, vad_filter=True, vad_parameters=dict(min_silence_duration_ms=500))
+            # Normalize Audio (Gain Control) if too quiet
+            peak = np.max(np.abs(audio_np))
+            if peak < 0.5 and peak > 0:
+                # Amplify, but cap at 1.0
+                gain = 0.9 / peak
+                audio_np = audio_np * gain
+                # Clip just in case
+                audio_np = np.clip(audio_np, -1.0, 1.0)
+
+            segments, info = self.model.transcribe(
+                audio_np, 
+                beam_size=5, 
+                initial_prompt="Hello, I am Vineet. This is PyXA system command.",
+                vad_filter=True, 
+                vad_parameters=dict(min_silence_duration_ms=500, threshold=0.3) # lowered threshold from default 0.5? Default is 0.5.
+            )
             
             full_text = " ".join([segment.text for segment in segments]).strip()
             
