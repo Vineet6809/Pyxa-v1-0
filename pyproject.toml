@@ -1,67 +1,20 @@
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[project]
+[tool.poetry]
 name = "pyxa"
 version = "0.1.0"
-description = "PyXA - Python Extensible Agent: A Local-First Digital Operator for Windows 11"
+description = "Autonomous Digital Operator for Windows 11"
+authors = ["User <user@example.com>"]
 readme = "README.md"
-license = "MIT"
-requires-python = ">=3.11"
-authors = [
-    { name = "PyXA Team" }
-]
-keywords = ["ai", "desktop-agent", "automation", "windows"]
 
-dependencies = [
-    # === GUI Layer ===
-    "PyQt6>=6.6.0",
-    "qfluentwidgets>=1.5.0",           # Fluent Design with Mica effects
-    "PyQt6-Frameless-Window>=0.4.0",   # Frameless window support
-    
-    # === Vision Layer ===
-    "winsdk>=1.0.0b10",                # Windows.Media.Ocr access
-    "mss>=9.0.0",                       # Fast screen capture
-    "imagehash>=4.3.0",                # Screen change detection (dHash)
-    "Pillow>=10.0.0",                  # Image processing
-    
-    # === IPC Layer (Godot Sidecar) ===
-    "pyzmq>=25.0.0",                   # ZeroMQ for Python↔Godot messaging
-    
-    # === Audio Layer ===
-    "pyaudiowpatch>=0.2.0",            # WASAPI Loopback capture
-    
-    # === Core Utilities ===
-    "pynput>=1.7.0",                   # Kill switch hotkey
-    "numpy>=1.26.0",                   # Array operations
-]
+[tool.poetry.dependencies]
+python = "^3.10"
+PyQt6 = "^6.7.1"
+qfluentwidgets = "^1.6.0"      # The Windows 11 UI Library
+pyzmq = "^26.2.0"              # The Nervous System (IPC)
+winsdk = "^1.0.0"              # Critical for Windows.Media.Ocr
+mss = "^9.0.1"                 # Fast Screen Capture
+numpy = "^1.26.0"              # Buffer management
+pyaudiowpatch = "^0.0.4"       # WASAPI Loopback (Hearing)
 
-[project.optional-dependencies]
-dev = [
-    "pytest>=8.0.0",
-    "ruff>=0.1.0",
-    "mypy>=1.8.0",
-]
-
-# Heavy perception models - load on demand
-perception = [
-    "llama-cpp-python>=0.2.50",        # Qwen 2.5 3B inference
-]
-
-[project.scripts]
-pyxa = "pyxa.main:main"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/pyxa"]
-
-[tool.ruff]
-line-length = 100
-target-version = "py311"
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "UP"]
-
-[tool.mypy]
-python_version = "3.11"
-strict = true
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"

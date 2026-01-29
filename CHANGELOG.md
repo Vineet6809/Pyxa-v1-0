@@ -5,16 +5,25 @@ All notable changes to PyXA will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.0] - 2026-01-29 - Phase 1: Foundation
 
 ### Added
-- Initial project scaffold with PyQt6 + qfluentwidgets
-- "Celestial Glassmorphism" theme (#2c435d) implementation
-- Directory structure for core, ui, vision, ipc, and voice modules
-- Placeholder modules for OCR (winsdk) and IPC (ZeroMQ) integration
-- Architecture documentation in `docs/architecture_decisions.md`
+- **Core Architecture**: OODA-V (Observe, Orient, Decide, Act, Verify) Loop implemented in `core/agent_loop.py`.
+- **Safety Layer**: Hardware-level kill switch stub and global safety flag in `core/safety.py`.
+- **UI Shell**:
+    - Frameless, transparent "Sidecar" window positioned on the right screen edge.
+    - "Celestial Glassmorphism" theme (`#2c435d` @ 0.8 opacity).
+    - Status Card widget showing agent state.
+- **IPC Bridge**: ZeroMQ stub for Godot 4 avatar communication in `ipc/godot_bridge.py`.
+- **Configuration**: Switched to `poetry` for dependency management in `pyproject.toml`.
+- **Documentation**:
+    - `rules.md`: Project Constitution.
+    - `docs/architecture_decisions.md`: Comprehensive design docs.
+    - `run.py`: Root entry point script.
+
+### Changed
+- Replaced `qfluentwidgets` dependency with custom frameless implementation logic (though dependency remains in toml for future use provided by user).
 
 ### Technical Decisions
-- Selected PyQt6 over Electron for memory efficiency (~50MB vs ~200MB)
-- Adopted "Two-Eyed" vision strategy: Windows.Media.Ocr for reflex, DeepSeek-OCR2 for analysis
-- ZeroMQ TCP bridge (127.0.0.1:5555) for Godot avatar communication
+- **Threading**: Agent loop runs in a dedicated `QThread` to prevent UI freezing.
+- **Zero-Trust**: Safety flag is checked at every iteration of the agent loop.
