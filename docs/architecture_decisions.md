@@ -283,6 +283,23 @@ To balance real-time responsiveness with deep understanding, PyXA uses two disti
 
 ---
 
+## 2026-01-29: Cognitive Layer (The Brain)
+
+### Decision: Local LLM Engine
+
+**Decision**: Use `llama-cpp-python` with `Qwen 2.5 3B Instruct` (GGUF).
+
+**Reasoning**:
+- **Offline Capability**: User requires a "Local Digital Operator".
+- **Hardware Fit**: 3B model (Q4_K_M ~2GB) fits comfortably in 16GB RAM alongside OS + Godot + Chrome.
+- **Engine**: `llama.cpp` bindings provide best-in-class CPU performance (possible OpenBLAS/Vulkan acceleration).
+
+**Interface**:
+- `LlmEngine` class wraps `llama_cpp.Llama`.
+- Enforces JSON output for structural command generation.
+
+---
+
 ## Rationale Summary
 
 ### Why QThread for Agent Loop?

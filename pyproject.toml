@@ -20,6 +20,7 @@ winrt-Windows.Security.Cryptography = "^3.0.0"
 winrt-Windows.Globalization = "^3.0.0"
 winrt-Windows.Foundation = "^3.0.0"
 winrt-Windows.Foundation.Collections = "^3.0.0"
+llama-cpp-python = "^0.3.0"     # Local Brain (GGUF inference)
 gradio_client = "^1.0.0"        # Zero-Cost DeepSeek-OCR2 access
 Pillow = "^10.0.0"              # Image IO for DeepSeek backend
 
