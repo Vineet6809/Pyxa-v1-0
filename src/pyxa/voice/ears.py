@@ -48,8 +48,9 @@ class EarEngine:
         self.buffer = []              # Accumulates audio chunks
         self.last_speech_time = time.time()
         
-        # Output callbacks
-        self.on_transcription = None # Function(text)
+        # Audio Format
+        self.channels = 1
+        self.rate = 16000
 
         if WHISPER_AVAILABLE:
             try:
@@ -60,8 +61,13 @@ class EarEngine:
                 logger.error(f"Failed to load Whisper: {e}")
                 self.model = None
 
-    def start_listening(self, on_transcription_callback=None):
-        """Start the audio loopback capture."""
+    def start_listening(self, on_transcription_callback=None, use_mic=True):
+        """
+        Start audio capture.
+        Args:
+            on_transcription_callback: Function to call with text
+            use_mic (bool): If True, uses Default Microphone. If False, uses WASAPI Loopback (System Audio).
+        """
         if self.running:
             return
         
@@ -76,28 +82,49 @@ class EarEngine:
         try:
             self.p = pyaudio.PyAudio()
             
-            # Find loopback device
-            wasapi_info = self.p.get_host_api_info_by_type(pyaudio.paWASAPI)
-            default_speakers = self.p.get_device_info_by_index(wasapi_info["defaultOutputDevice"])
-            
-            if not default_speakers["isLoopbackDevice"]:
-                # Iterate to find loopback for the default render device
-                for loopback in self.p.get_loopback_device_info_generator():
-                    if default_speakers["name"] in loopback["name"]:
-                        default_speakers = loopback
-                        break
-                        
-            logger.info(f"Listening on: {default_speakers['name']}")
-            
-            self.stream = self.p.open(
-                format=pyaudio.paInt16,
-                channels=default_speakers["maxInputChannels"],
-                rate=int(default_speakers["defaultSampleRate"]),
-                frames_per_buffer=1024,
-                input=True,
-                input_device_index=default_speakers["index"],
-                stream_callback=self._audio_callback
-            )
+            if use_mic:
+                # Use Default Input (Microphone)
+                default_device = self.p.get_default_input_device_info()
+                logger.info(f"Listening on Mic: {default_device['name']}")
+                
+                self.channels = default_device["maxInputChannels"]
+                self.rate = int(default_device["defaultSampleRate"])
+                
+                self.stream = self.p.open(
+                    format=pyaudio.paInt16,
+                    channels=self.channels,
+                    rate=self.rate,
+                    frames_per_buffer=1024,
+                    input=True,
+                    input_device_index=default_device["index"],
+                    stream_callback=self._audio_callback
+                )
+            else:
+                # Use WASAPI Loopback
+                wasapi_info = self.p.get_host_api_info_by_type(pyaudio.paWASAPI)
+                default_speakers = self.p.get_device_info_by_index(wasapi_info["defaultOutputDevice"])
+                
+                if not default_speakers["isLoopbackDevice"]:
+                    # Iterate to find loopback for the default render device
+                    for loopback in self.p.get_loopback_device_info_generator():
+                        if default_speakers["name"] in loopback["name"]:
+                            default_speakers = loopback
+                            break
+                            
+                logger.info(f"Listening on Loopback: {default_speakers['name']}")
+                
+                self.channels = default_speakers["maxInputChannels"]
+                self.rate = int(default_speakers["defaultSampleRate"])
+                
+                self.stream = self.p.open(
+                    format=pyaudio.paInt16,
+                    channels=self.channels,
+                    rate=self.rate,
+                    frames_per_buffer=1024,
+                    input=True,
+                    input_device_index=default_speakers["index"],
+                    stream_callback=self._audio_callback
+                )
             
         except Exception as e:
             logger.error(f"Failed to start audio stream: {e}")
@@ -126,38 +153,54 @@ class EarEngine:
         
         while self.running:
             try:
-                # Get chunk with timeout to allow checking self.running
-                chunk = self.audio_queue.get(timeout=0.5)
-                raw_buffer += chunk
+                try:
+                    # Get chunk with timeout to allow checking self.running
+                    chunk = self.audio_queue.get(timeout=0.2)
+                    raw_buffer += chunk
+                except queue.Empty:
+                    pass
                 
-                # Convert to numpy for VAD check (every ~0.5 sec)
-                if len(raw_buffer) > 32000: # Approx 0.5s at 16k mono? Loopback is usually 48k stereo.
-                    # Convert bytes to float32 numpy array
+                # Process Buffer if not empty
+                if len(raw_buffer) > 0:
+                    # Convert if we have enough data or if we just want to check flush
+                    # Optimization: Check flush every 0.2s is fine
+                    
+                    # Convert bytes to float32 numpy array (expensive, but needed for VAD)
+                    # To save CPU, maybe only check every N iterations? 
+                    # For now, let's just do it.
                     audio_data = np.frombuffer(raw_buffer, dtype=np.int16).astype(np.float32) / 32768.0
                     
-                    # Energy Check
-                    energy = np.mean(audio_data**2)
+                    # Handle Multi-channel (Stereo -> Mono)
+                    if self.channels > 1:
+                        audio_data = audio_data.reshape(-1, self.channels)
+                        audio_data = audio_data.mean(axis=1) # Average channels
+                    
+                    # Energy Check (VAD)
+                    # We should really only check the *new* part for VAD trigger, 
+                    # but calculating mean of whole buffer handles "active conversation".
+                    # If buffer is long (10s), mean might be low if mostly silence?
+                    # Better: slice last 1 second?
+                    # audio_data[-16000:] handles last 1 sec.
+                    vad_window = audio_data[-int(self.rate*0.5):] if len(audio_data) > int(self.rate*0.5) else audio_data
+                    energy = np.mean(vad_window**2)
                     
                     if energy > self.energy_threshold:
                         self.last_speech_time = time.time()
                     
-                    # If silence for > 1s and we have enough data (e.g. 2s total), transcribe
+                    # Flush Logic
                     time_since_speech = time.time() - self.last_speech_time
-                    duration_sec = len(audio_data) / 48000.0 # Assuming 48k standard loopback?
-                    # TODO: Use actual Rate from stream config
+                    duration_sec = len(audio_data) / self.rate
                     
+                    should_flush = False
                     if time_since_speech > self.silence_duration and duration_sec > 1.0:
-                        # Flush and Transcribe
-                        self._transcribe(audio_data)
-                        raw_buffer = b"" # Reset
-                    
-                    # Safety check: if buffer too big (> 10 sec), force flush
-                    if len(raw_buffer) > 48000 * 4 * 10: 
+                        should_flush = True
+                    if duration_sec > 15.0: # Force flush cap
+                        should_flush = True
+                        
+                    if should_flush:
                          self._transcribe(audio_data)
-                         raw_buffer = b""
+                         raw_buffer = b"" 
 
-            except queue.Empty:
-                pass
             except Exception as e:
                 logger.error(f"Ear processing error: {e}")
 
@@ -173,10 +216,15 @@ class EarEngine:
             # Loopback is 48kHz. Re-sampling is recommended.
             # For MVP, assume Whisper handles it or we do simple decimation.
             
-            segments, info = self.model.transcribe(audio_np, beam_size=5)
+            segments, info = self.model.transcribe(audio_np, beam_size=5, vad_filter=True, vad_parameters=dict(min_silence_duration_ms=500))
             
             full_text = " ".join([segment.text for segment in segments]).strip()
             
+            # Filter Hallucinations
+            IGNORED = ["Mm-hmm", "Thank you.", "Bye.", "Undefined"]
+            if full_text in IGNORED or len(full_text) < 2:
+                return
+
             if full_text and self.on_transcription:
                 logger.info(f"Heard: {full_text}")
                 self.on_transcription(full_text)

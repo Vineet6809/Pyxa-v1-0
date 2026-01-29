@@ -58,3 +58,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Technical Decisions
 - **Compilation**: Successfully compiled `llama-cpp-python` for Window 11 / Python 3.13 via custom `setup_vars.bat`.
 - **Verification**: Used perceptual hashing to confirm action effects without relying on potentially hallucinated OCR text.
+
+### Added - Voice Layer
+- **System Hearing**: `EarEngine` (`src/pyxa/voice/ears.py`) using `pyaudiowpatch` (WASAPI Loopback) + `faster_whisper` (Int8).
+- **Local TTS**: `Kokoro` (`kokoro-onnx`) implementation with fallback manual inference and workaround for library version bugs.
+- **Audio Routing**:
+    - **Ears**: Non-blocking queue-based capture with Energy VAD.
+    - **Mouth**: Stereo-forced output via `sounddevice` to support Windows drivers.

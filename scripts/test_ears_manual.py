@@ -12,9 +12,9 @@ print("Initializing EAR Engine...")
 # Just init class (thread starts on start_listening)
 
 print("Starting Listening Loop for 20 seconds...")
-print("Please play some audio (YouTube/Spotify)!")
+print("Please SPEAK into your microphone (or switch code to use_mic=False for system audio)!")
 
-ear_engine.start_listening(on_transcription_callback=on_heard)
+ear_engine.start_listening(on_transcription_callback=on_heard, use_mic=True)
 
 try:
     for i in range(20):
