@@ -36,7 +36,24 @@ from dataclasses import dataclass, field
 from PyQt6.QtCore import QThread, pyqtSignal, QMutex, QMutexLocker
 
 from pyxa.core.safety import safety_layer, is_kill_switch_engaged
+from pyxa.core.execution import ExecutionEngine
 from pyxa.vision import vision_engine, VisionMode
+from pyxa.brain.llm import LlmEngine
+from pyxa.brain.prompts import SYSTEM_PROMPT, USER_PROMPT_TEMPLATE, DIAGNOSIS_PROMPT
+
+# pHash for verification
+try:
+    import imagehash
+    from PIL import Image
+    import numpy as np
+    IMAGEHASH_AVAILABLE = True
+except ImportError:
+    IMAGEHASH_AVAILABLE = False
+    print("[AGENT] WARNING: imagehash not available. Verification will use timestamp heuristic.")
+
+# Win32 API for active window
+import ctypes
+user32 = ctypes.windll.user32
 
 
 class AgentPhase(Enum):
@@ -133,6 +150,11 @@ class AgentLoop(QThread):
         self._context = LoopContext()
         self._ipc_callback: Optional[Callable[[str, Dict], None]] = None
         self._action_handlers: Dict[str, Callable[[Dict], bool]] = {}
+        
+        # Core subsystems
+        self._llm_engine = LlmEngine()
+        self._execution_engine = ExecutionEngine()
+        self._user_goal = "Observe and wait for instructions."  # Default goal
     
     def set_ipc_callback(self, callback: Callable[[str, Dict], None]) -> None:
         self._ipc_callback = callback
@@ -293,61 +315,222 @@ class AgentLoop(QThread):
             self._context.ocr_data = {"text": "", "elements": []}
     
     def _orient(self) -> None:
-        """ORIENT: Build semantic context."""
+        """ORIENT: Build semantic context with active window."""
         print("[AGENT] 🧭 ORIENT: Building semantic context...")
-        time.sleep(self.ORIENT_DELAY)
-        self._context.semantic_context = "Placeholder context for LLM"
-        self._context.active_window = "Unknown Application"
+        
+        # Get active window title via Win32 API
+        try:
+            hwnd = user32.GetForegroundWindow()
+            length = user32.GetWindowTextLengthW(hwnd)
+            buffer = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buffer, length + 1)
+            self._context.active_window = buffer.value or "Unknown"
+        except Exception as e:
+            self._context.active_window = "Unknown"
+            print(f"[AGENT]    Failed to get window: {e}")
+        
+        # Build semantic context for LLM
+        ocr_text = self._context.ocr_data.get("text", "") if self._context.ocr_data else ""
+        ui_elements = self._context.ocr_data.get("elements", []) if self._context.ocr_data else []
+        
+        # Format UI elements as bounding box list
+        elements_str = "\n".join([
+            f"- [{e.text[:30]}...] at ({e.bounding_box.x}, {e.bounding_box.y})"
+            for e in ui_elements[:20]  # Limit to 20 elements
+        ]) if ui_elements else "No UI elements detected."
+        
+        self._context.semantic_context = USER_PROMPT_TEMPLATE.format(
+            active_window=self._context.active_window,
+            width=self._context.observation.get("width", 1920) if self._context.observation else 1920,
+            height=self._context.observation.get("height", 1080) if self._context.observation else 1080,
+            ocr_text=ocr_text[:2000] if ocr_text else "No text detected.",
+            ui_elements=elements_str,
+            user_goal=self._user_goal,
+            previous_result="First cycle" if self._context.cycle_count == 1 else (
+                "Success" if self._context.verification_passed else "FAILED - Screen unchanged"
+            )
+        )
+        
         print(f"[AGENT]    Active window: {self._context.active_window}")
     
     def _decide(self) -> None:
         """DECIDE: Query LLM for next action."""
         print("[AGENT] 🧠 DECIDE: Querying LLM for action...")
-        time.sleep(self.DECIDE_DELAY)
-        self._context.planned_action = ActionPrimitive(
-            action_type="noop",
-            params={},
-            description="No operation (placeholder)",
-            expected_effect="No change expected"
+        
+        # Call LLM with Digital Operator persona
+        llm_response = self._llm_engine.predict(
+            system_prompt=SYSTEM_PROMPT,
+            user_query=self._context.semantic_context
         )
-        self._context.llm_confidence = 0.85
+        
+        # Parse LLM response
+        action_type = llm_response.get("action", "wait")
+        params = llm_response.get("params", {})
+        thought = llm_response.get("thought", "No reasoning provided")
+        target = llm_response.get("target", "Unknown target")
+        confidence = llm_response.get("confidence", 0.5)
+        expected_effect = llm_response.get("expected_effect", "Unknown")
+        
+        self._context.planned_action = ActionPrimitive(
+            action_type=action_type,
+            params=params,
+            description=f"{action_type} on {target}",
+            expected_effect=expected_effect
+        )
+        self._context.llm_confidence = confidence
+        
         self.action_planned.emit({
-            "type": self._context.planned_action.action_type,
+            "type": action_type,
             "description": self._context.planned_action.description,
-            "confidence": self._context.llm_confidence
+            "confidence": confidence,
+            "thought": thought
         })
-        print(f"[AGENT]    Planned: {self._context.planned_action.description}")
-        print(f"[AGENT]    Confidence: {self._context.llm_confidence:.2%}")
+        
+        print(f"[AGENT]    Thought: {thought}")
+        print(f"[AGENT]    Planned: {action_type} -> {target}")
+        print(f"[AGENT]    Confidence: {confidence:.2%}")
     
     def _act(self) -> None:
-        """ACT: Execute planned action."""
+        """ACT: Execute planned action via ExecutionEngine."""
         print("[AGENT] ⚡ ACT: Executing action...")
-        self._context.pre_action_hash = self._context.screen_hash
+        
+        # Store pre-action screen hash
+        self._context.pre_action_hash = self._compute_screen_hash()
+        
         action = self._context.planned_action
-        if action and action.action_type in self._action_handlers:
-            handler = self._action_handlers[action.action_type]
-            self._context.action_executed = handler(action.params)
-        else:
-            time.sleep(self.ACT_DELAY)
-            self._context.action_executed = True
+        if not action:
+            self._context.action_executed = False
+            return
+        
+        params = action.params
+        action_type = action.action_type
+        
+        try:
+            if action_type == "click":
+                x = params.get("x", 0)
+                y = params.get("y", 0)
+                self._context.action_executed = self._execution_engine.click(x, y)
+                
+            elif action_type == "type":
+                text = params.get("text", "")
+                self._context.action_executed = self._execution_engine.type_text(text)
+                
+            elif action_type == "scroll":
+                clicks = params.get("clicks", 0)
+                self._context.action_executed = self._execution_engine.scroll(clicks)
+                
+            elif action_type == "press_key":
+                key = params.get("key", "enter")
+                self._context.action_executed = self._execution_engine.press_key(key)
+                
+            elif action_type == "wait":
+                time.sleep(0.5)
+                self._context.action_executed = True
+                
+            else:
+                print(f"[AGENT]    Unknown action type: {action_type}")
+                self._context.action_executed = False
+                
+        except Exception as e:
+            print(f"[AGENT]    Action error: {e}")
+            self._context.action_executed = False
+        
         print(f"[AGENT]    Executed: {self._context.action_executed}")
     
     def _verify(self) -> bool:
-        """VERIFY: Check action result."""
+        """VERIFY: Check if action changed the screen (pHash comparison)."""
         print("[AGENT] ✓ VERIFY: Checking action result...")
-        time.sleep(self.VERIFY_DELAY)
-        self._context.post_action_hash = f"hash_{int(time.time())}"
-        self._context.verification_passed = True
+        time.sleep(self.VERIFY_DELAY)  # Allow UI to update
+        
+        # Compute post-action hash
+        self._context.post_action_hash = self._compute_screen_hash()
+        
+        # Compare hashes
+        if self._context.pre_action_hash and self._context.post_action_hash:
+            if IMAGEHASH_AVAILABLE:
+                try:
+                    pre_hash = imagehash.hex_to_hash(self._context.pre_action_hash)
+                    post_hash = imagehash.hex_to_hash(self._context.post_action_hash)
+                    diff = pre_hash - post_hash  # Hamming distance
+                    
+                    # diff == 0 means IDENTICAL screens (action failed)
+                    # diff > 0 means screens CHANGED (action succeeded)
+                    if diff == 0 and self._context.planned_action.action_type != "wait":
+                        print(f"[AGENT]    pHash diff: {diff} (UNCHANGED - triggering self-correction)")
+                        self._context.verification_passed = False
+                    else:
+                        print(f"[AGENT]    pHash diff: {diff} (Screen changed)")
+                        self._context.verification_passed = True
+                        
+                except Exception as e:
+                    print(f"[AGENT]    Hash comparison error: {e}")
+                    self._context.verification_passed = True  # Assume success on error
+            else:
+                # Fallback: timestamp heuristic (always pass)
+                self._context.verification_passed = True
+        else:
+            self._context.verification_passed = True
+        
         status = "✅ PASSED" if self._context.verification_passed else "❌ FAILED"
         print(f"[AGENT]    Verification: {status}")
         return self._context.verification_passed
     
+    def _compute_screen_hash(self) -> Optional[str]:
+        """Compute perceptual hash of current screen."""
+        if not IMAGEHASH_AVAILABLE:
+            return f"ts_{int(time.time() * 1000)}"
+        
+        try:
+            # Capture screen via VisionEngine
+            vision_result = self._run_async(
+                vision_engine.capture_and_process(mode=VisionMode.FAST)
+            )
+            
+            if vision_result.image_buffer is not None:
+                # Convert numpy array to PIL Image
+                img = Image.fromarray(vision_result.image_buffer)
+                # Compute perceptual hash
+                phash = imagehash.phash(img)
+                return str(phash)
+        except Exception as e:
+            print(f"[AGENT]    Hash computation error: {e}")
+        
+        return None
+    
     def _self_correct(self) -> None:
-        """SELF-CORRECT: Diagnose and retry."""
+        """SELF-CORRECT: Diagnose failure and retry with corrective action."""
         self._context.correction_attempts += 1
         print(f"[AGENT] 🔄 SELF-CORRECT: Attempt {self._context.correction_attempts}/{self._context.max_corrections}")
-        self._context.error_diagnosis = "Action failed to produce expected effect."
+        
+        # Build diagnosis prompt
+        previous_action = self._context.planned_action
+        ocr_text = self._context.ocr_data.get("text", "") if self._context.ocr_data else ""
+        
+        diagnosis_query = DIAGNOSIS_PROMPT.format(
+            previous_action=f"{previous_action.action_type} with params {previous_action.params}" if previous_action else "None",
+            expected_effect=previous_action.expected_effect if previous_action else "Unknown",
+            ocr_text=ocr_text[:1500] if ocr_text else "No text detected"
+        )
+        
+        # Ask LLM for corrective action
+        corrective_response = self._llm_engine.predict(
+            system_prompt=SYSTEM_PROMPT,
+            user_query=diagnosis_query
+        )
+        
+        self._context.error_diagnosis = corrective_response.get("thought", "Unknown error")
         print(f"[AGENT]    Diagnosis: {self._context.error_diagnosis}")
+        
+        # Update planned action with corrective action
+        self._context.planned_action = ActionPrimitive(
+            action_type=corrective_response.get("action", "wait"),
+            params=corrective_response.get("params", {}),
+            description=f"Corrective: {corrective_response.get('action', 'wait')}",
+            expected_effect=corrective_response.get("expected_effect", "Correction")
+        )
+        
+        # Execute corrective action
+        self._act()
 
 
 # Module-level singleton

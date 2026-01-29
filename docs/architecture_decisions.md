@@ -316,6 +316,31 @@ To balance real-time responsiveness with deep understanding, PyXA uses two disti
 
 ---
 
+## 2026-01-29: OODA-V Loop Integration (The Full Pipeline)
+
+### Decision: Vision → Brain → Hands with pHash Verification
+
+**Decision**: Integrate all subsystems into a cohesive OODA-V loop with perceptual hash (pHash) based verification.
+
+**Architecture**:
+1. **OBSERVE**: `VisionEngine.capture_and_process()` → OCR + screen buffer.
+2. **ORIENT**: Get active window (Win32 `GetForegroundWindow`) + format semantic context.
+3. **DECIDE**: `LlmEngine.predict()` with "Digital Operator" persona → JSON action.
+4. **ACT**: `ExecutionEngine.click/type_text/scroll()` based on JSON.
+5. **VERIFY**: Re-capture screen, compute pHash difference.
+   - `diff > 0` → Screen changed → Action succeeded.
+   - `diff == 0` → Screen unchanged → Self-Correction triggered.
+
+**Self-Correction Logic**:
+- Re-observe, diagnose failure via LLM, generate corrective action.
+- Max 3 retries before yielding to user.
+
+**Rationale**:
+- pHash is robust to minor rendering differences but sensitive to actual UI changes.
+- `imagehash` library provides efficient Python implementation.
+
+---
+
 ## Rationale Summary
 
 ### Why QThread for Agent Loop?

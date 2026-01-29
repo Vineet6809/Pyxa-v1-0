@@ -13,7 +13,8 @@ mss = "^9.0.1"                 # Fast Screen Capture
 numpy = ">=1.26.0"              # Buffer management (2.x has Py3.13 wheels)
 pynput = "^1.7.6"               # Global hotkey listener (Kill Switch)
 pyautogui = "^0.9.54"             # The Hands (Execution)
-# winsdk = "^1.0.0b10"            # Incompatible with Py3.13
+imagehash = "^4.3.1"             # Verification (pHash)
+Pillow = "^11.0.0"                # Image manipulation
 winrt-Windows.Media.Ocr = "^3.0.0"
 winrt-Windows.Graphics.Imaging = "^3.0.0"
 winrt-Windows.Storage.Streams = "^3.0.0"
