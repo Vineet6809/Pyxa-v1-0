@@ -1,14 +1,19 @@
 """
-PyXA Main Window - The "Celestial Glassmorphism" UI Shell
+PyXA Main Window - The "Paimon" Celestial Shell
 
-This window implements:
-- Frameless, transparent design
-- Sidecar layout (positioned on the right side of the screen)
-- Celestial Glassmorphism color palette (#2c435d with 0.8 opacity)
-- Status Card widget
+This module implements the "Sidecar" UI positioned on the right edge of the screen.
+It features the "Celestial Glassmorphism" design language:
+- Background: Deep Void (#2c435d) with 0.8 opacity
+- Accents: Rose Gold (#ef7a35) and Lavender Mist (#b4a7d6)
+- Typography: Segoe UI Variable (for native feel) + Quicksand (if available)
 
-Theme: Celestial Glassmorphism (#2c435d)
+Optimized for:
+- Frameless, transparent rendering
+- "Always-there" presence without taskbar clutter
 """
+
+import sys
+from typing import Optional
 
 from PyQt6.QtWidgets import (
     QWidget,
@@ -17,192 +22,238 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QApplication,
     QGraphicsDropShadowEffect,
+    QPushButton,
+    QFrame
 )
-from PyQt6.QtCore import Qt, QPoint
-from PyQt6.QtGui import QFont, QColor, QPainter, QBrush, QPen, QLinearGradient
+from PyQt6.QtCore import Qt, QPoint, QSize, pyqtSignal, QPropertyAnimation, QEasingCurve
+from PyQt6.QtGui import QFont, QColor, QPainter, QBrush, QPen, QLinearGradient, QCursor
+
+# Try to import qfluentwidgets for advanced effects, but fail gracefully
+try:
+    from qfluentwidgets import WindowEffect
+    HAS_FLUENT = True
+except ImportError:
+    HAS_FLUENT = False
 
 
-class StatusCard(QWidget):
+class CelestialColors:
+    """The Paimon/Celestial Color Palette."""
+    DEEP_VOID = QColor("#2c435d")     # Main Background
+    NIGHT_SKY = QColor("#1F2233")     # Input Background
+    ROSE_GOLD = QColor("#ef7a35")     # Primary Accent
+    LAVENDER_MIST = QColor("#b4a7d6") # Secondary Accent/Border
+    STARLIGHT = QColor("#FFFFFF")     # Primary Text
+    MOON_DUST = QColor("#9cabcb")     # Secondary Text
+
+
+class StatusPill(QWidget):
     """
-    A glassmorphic card showing PyXA's current status.
-    
-    Displays a rounded rectangle with the Celestial color palette
-    and a status indicator.
+    The floating 'Pill' widget showing agent status and avatar preview.
+    Initially small, expands logic to the main window.
     """
     
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedHeight(80)
-        self.setMinimumWidth(280)
+        self.setFixedHeight(60)
+        self.setSizePolicy(
+            parent.sizePolicy().horizontalPolicy(),
+            parent.sizePolicy().verticalPolicy()
+        )
         
-        # Status text
-        self._status_title = "PyXA"
-        self._status_text = "Asleep"
-        self._status_color = QColor("#6b7a8a")  # Muted gray-blue for "asleep"
+        # UI State
+        self._status_text = "Idle"
+        self._status_color = CelestialColors.MOON_DUST
         
-        # Enable transparency
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-    
-    def set_status(self, title: str, text: str, color: QColor = None):
-        """Update the status display."""
-        self._status_title = title
-        self._status_text = text
-        if color:
-            self._status_color = color
-        self.update()
-    
+        # Init internal layout
+        self._init_ui()
+        
+    def _init_ui(self):
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(16, 8, 16, 8)
+        layout.setSpacing(12)
+        
+        # Status Dot
+        self.dot = QLabel()
+        self.dot.setFixedSize(10, 10)
+        self.dot.setStyleSheet(f"""
+            background-color: #00e676;
+            border-radius: 5px;
+        """)
+        layout.addWidget(self.dot)
+        
+        # Status Text
+        self.label = QLabel("PyXA Ready")
+        self.label.setFont(QFont("Segoe UI Variable", 10, QFont.Weight.DemiBold))
+        self.label.setStyleSheet(f"color: {CelestialColors.STARLIGHT.name()};")
+        layout.addWidget(self.label)
+        
+        layout.addStretch()
+        
     def paintEvent(self, event):
-        """Custom paint for glassmorphic card effect."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         
-        # Card background - Semi-transparent Celestial color
-        card_color = QColor("#2c435d")
-        card_color.setAlphaF(0.85)
+        # Pill Background (Glass)
+        bg_color = CelestialColors.NIGHT_SKY
+        bg_color.setAlphaF(0.9)
         
-        # Draw rounded rectangle
-        painter.setBrush(QBrush(card_color))
-        painter.setPen(QPen(QColor(255, 255, 255, 40), 1))  # Subtle border
-        painter.drawRoundedRect(0, 0, self.width(), self.height(), 16, 16)
-        
-        # Status indicator circle
-        painter.setBrush(QBrush(self._status_color))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(20, 28, 24, 24)
-        
-        # Title text
-        painter.setPen(QColor(255, 255, 255))
-        title_font = QFont("Segoe UI Variable", 14, QFont.Weight.DemiBold)
-        painter.setFont(title_font)
-        painter.drawText(56, 38, self._status_title)
-        
-        # Status text
-        painter.setPen(QColor(180, 190, 200))
-        status_font = QFont("Segoe UI Variable", 11)
-        painter.setFont(status_font)
-        painter.drawText(56, 58, self._status_text)
+        painter.setBrush(QBrush(bg_color))
+        painter.setPen(QPen(CelestialColors.LAVENDER_MIST, 1))
+        painter.drawRoundedRect(self.rect().adjusted(1,1,-1,-1), 28, 28)
 
 
 class PyXAMainWindow(QWidget):
     """
     The main PyXA window - a frameless, transparent sidecar panel.
-    
-    Features:
-    - Frameless window (no title bar)
-    - Transparent background with glassmorphic content
-    - Positioned on the right side of the screen
-    - Click-and-drag to move
-    - Celestial Glassmorphism theme (#2c435d at 0.8 opacity)
     """
     
     # Sidecar dimensions
-    SIDECAR_WIDTH = 320
-    SIDECAR_HEIGHT = 500
-    MARGIN_RIGHT = 20
-    MARGIN_TOP = 100
+    SIDECAR_WIDTH = 340
+    SIDECAR_HEIGHT = 600
+    MARGIN_RIGHT = 24
+    MARGIN_TOP = 120
     
     def __init__(self):
         super().__init__()
         
-        # Frameless and transparent window flags
+        # 1. Window Flags (Frameless, Tool, OnTop)
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint |
             Qt.WindowType.WindowStaysOnTopHint |
-            Qt.WindowType.Tool  # Prevents taskbar icon
+            Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         
-        # Set window size
+        # 2. Size & Position
         self.setFixedSize(self.SIDECAR_WIDTH, self.SIDECAR_HEIGHT)
-        
-        # Position on right side of screen
         self._position_sidecar()
         
-        # For dragging the window
-        self._drag_position = QPoint()
+        # 3. Enable Mica (if available via qfluentwidgets)
+        if HAS_FLUENT:
+            try:
+                self.window_effect = WindowEffect()
+                self.window_effect.setMicaEffect(self.winId(), isDarkMode=True)
+            except Exception:
+                pass  # Fallback to pure Qt painting
         
-        # Build UI
+        # 4. UI Setup
+        self._drag_position = QPoint()
         self._init_ui()
         
-        # Add drop shadow effect
+        # 5. Shadows
         self._apply_shadow()
-    
+
     def _position_sidecar(self):
-        """Position the window on the right side of the primary screen."""
+        """Snap to the right side of the primary screen."""
         screen = QApplication.primaryScreen()
         if screen:
-            screen_geometry = screen.availableGeometry()
-            x = screen_geometry.right() - self.SIDECAR_WIDTH - self.MARGIN_RIGHT
-            y = screen_geometry.top() + self.MARGIN_TOP
+            geo = screen.availableGeometry()
+            x = geo.right() - self.SIDECAR_WIDTH - self.MARGIN_RIGHT
+            y = geo.top() + self.MARGIN_TOP
             self.move(x, y)
-    
+
     def _init_ui(self):
-        """Initialize the user interface."""
+        """Build the Celestial UI layout."""
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(16)
+        layout.setSpacing(12)
         
-        # Header label
-        header = QLabel("PyXA")
-        header.setFont(QFont("Segoe UI Variable", 20, QFont.Weight.Bold))
-        header.setStyleSheet("color: white;")
-        layout.addWidget(header)
+        # Header
+        header_layout = QHBoxLayout()
+        title = QLabel("PyXA")
+        title.setFont(QFont("Segoe UI Variable Display", 18, QFont.Weight.Bold))
+        title.setStyleSheet(f"color: {CelestialColors.STARLIGHT.name()};")
+        header_layout.addWidget(title)
         
-        # Subtitle
-        subtitle = QLabel("Digital Operator")
-        subtitle.setFont(QFont("Segoe UI Variable", 11))
-        subtitle.setStyleSheet("color: rgba(180, 190, 200, 1);")
-        layout.addWidget(subtitle)
+        header_layout.addStretch()
         
-        layout.addSpacing(20)
+        # Minimal 'Close' button behavior (just minimizes/hides)
+        close_btn = QPushButton("×")
+        close_btn.setFixedSize(24, 24)
+        close_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        close_btn.setStyleSheet("""
+            QPushButton {
+                background: transparent;
+                color: rgba(255,255,255,0.6);
+                border: none;
+                font-size: 20px;
+                font-weight: bold;
+            }
+            QPushButton:hover { color: white; }
+        """)
+        close_btn.clicked.connect(self.hide) # type: ignore
+        header_layout.addWidget(close_btn)
         
-        # Status Card
-        self.status_card = StatusCard(self)
-        layout.addWidget(self.status_card)
+        layout.addLayout(header_layout)
         
-        # Spacer
-        layout.addStretch()
+        # Status Pill
+        self.status_pill = StatusPill(self)
+        layout.addWidget(self.status_pill)
         
-        # Footer info
-        footer = QLabel("Phase 0: Foundation")
-        footer.setFont(QFont("Segoe UI Variable", 9))
-        footer.setStyleSheet("color: rgba(140, 150, 160, 1);")
+        # Main Content Area (Placeholder for Chat)
+        self.content_area = QFrame()
+        self.content_area.setStyleSheet(f"""
+            background-color: rgba(31, 34, 51, 0.4);
+            border-radius: 12px;
+            border: 1px solid rgba(180, 167, 214, 0.3);
+        """)
+        self.content_area.setSizePolicy(
+            self.content_area.sizePolicy().horizontalPolicy(),
+            self.content_area.sizePolicy().verticalPolicy()
+        )
+        layout.addWidget(self.content_area)
+        
+        # Input Area (Placeholder)
+        input_label = QLabel("Waiting for command...")
+        input_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        input_label.setStyleSheet(f"color: {CelestialColors.MOON_DUST.name()}; font-style: italic;")
+        layout.addWidget(input_label)
+        
+        # Footer
+        footer = QLabel("Phase 1: Foundation")
+        footer.setFont(QFont("Segoe UI Variable Text", 8))
+        footer.setStyleSheet(f"color: rgba(255,255,255,0.3);")
         footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(footer)
-    
+
     def _apply_shadow(self):
-        """Apply a soft drop shadow to the window."""
         shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(30)
-        shadow.setColor(QColor(0, 0, 0, 80))
+        shadow.setBlurRadius(40)
+        shadow.setColor(QColor(0, 0, 0, 100))
         shadow.setOffset(0, 8)
         self.setGraphicsEffect(shadow)
-    
+
     def paintEvent(self, event):
-        """Paint the glassmorphic background."""
+        """Paint the Celestial Glassmorphism background."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         
-        # Main background - Celestial Glassmorphism
-        # Base color: #2c435d with 0.8 opacity
-        bg_color = QColor("#2c435d")
-        bg_color.setAlphaF(0.8)
+        # 1. Base Glass Tint
+        bg_color = CelestialColors.DEEP_VOID
+        bg_color.setAlphaF(0.85)  # High opacity for legibility
         
-        # Draw rounded rectangle background
         painter.setBrush(QBrush(bg_color))
-        painter.setPen(QPen(QColor(255, 255, 255, 30), 1))  # Subtle glass edge
-        painter.drawRoundedRect(0, 0, self.width(), self.height(), 20, 20)
-    
-    # === Window Dragging ===
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawRoundedRect(self.rect(), 24, 24)
+        
+        # 2. Gradient Border (Top-Left Light source)
+        border_gradient = QLinearGradient(0, 0, self.width(), self.height())
+        border_gradient.setColorAt(0.0, QColor(255, 255, 255, 100))
+        border_gradient.setColorAt(1.0, QColor(255, 255, 255, 0))
+        
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QBrush(border_gradient), 1.5))
+        painter.drawRoundedRect(self.rect().adjusted(1,1,-1,-1), 24, 24)
+
+    # === Dragging Logic ===
     
     def mousePressEvent(self, event):
-        """Start dragging the window."""
         if event.button() == Qt.MouseButton.LeftButton:
             self._drag_position = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
             event.accept()
-    
+            
     def mouseMoveEvent(self, event):
-        """Move the window while dragging."""
         if event.buttons() == Qt.MouseButton.LeftButton:
             self.move(event.globalPosition().toPoint() - self._drag_position)
             event.accept()
+

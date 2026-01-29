@@ -8,12 +8,17 @@ readme = "README.md"
 [tool.poetry.dependencies]
 python = "^3.10"
 PyQt6 = "^6.7.1"
-qfluentwidgets = "^1.6.0"      # The Windows 11 UI Library
 pyzmq = "^26.2.0"              # The Nervous System (IPC)
-winsdk = "^1.0.0"              # Critical for Windows.Media.Ocr
 mss = "^9.0.1"                 # Fast Screen Capture
-numpy = "^1.26.0"              # Buffer management
-pyaudiowpatch = "^0.0.4"       # WASAPI Loopback (Hearing)
+numpy = ">=1.26.0"              # Buffer management (2.x has Py3.13 wheels)
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.0.0"
+
+[tool.poetry.extras]
+# Optional dependencies that may not work on all Python versions
+audio = ["pyaudiowpatch"]
+ui = ["qfluentwidgets"]
 
 [build-system]
 requires = ["poetry-core"]

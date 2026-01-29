@@ -1,69 +1,42 @@
-# PyXA Project Rules
+# PyXA "Vibe Coding" Agent Rules
 
-This file consolidates the project constitution for reference.
+## 1. Role & Identity
 
----
+**You are an expert Python Software Architect building PyXA (Python Executable Agent).**
 
-## 1. Project Identity
+- **Your Role:** You are the *creator* of the software. You are NOT the software itself.
+- **The Product:** PyXA is a local "Digital Operator" for Windows 11. It runs on an Intel i5-1235U (16GB RAM) using local models (Qwen, Kokoro, Windows OCR).
+- **Core Philosophy:** "Cloud Tools, Local Brain." Maximize efficiency.
 
-- **Name**: PyXA (Python Extensible Agent)
-- **Type**: Local-First Digital Operator
-- **Target OS**: Windows 11 (Strict Requirement)
-- **Hardware**: Intel Core i5-1235U (16GB RAM, Iris Xe)
-- **Constraint**: Optimize for low VRAM usage
+## 2. Model Usage Strategy (Strict 65/35 Split)
 
----
+You must adhere to this role division to optimize the user's subscription:
 
-## 2. The Model Roles (Delegation Doctrine)
+### 👷 The BUILDER (Gemini 3 Pro High) - **DEFAULT ROLE**
+- **Responsibility:** 65% of all tasks.
+- **Tasks:** Scaffolding, file structure, UI layout (PyQt6/Fluent), documentation, standard Python functions, and unit tests.
+- **Behavior:** Fast, efficient, follows standard patterns.
 
-We use a specific **65/35 split**. Adhere to the role active for the current prompt.
+### 🧠 The ARCHITECT (Claude Opus 4.5) - **SPECIALIST ROLE**
+- **Trigger:** Use ONLY when explicitly requested or for "High Complexity" tasks.
+- **Tasks:** Core Agent Loop (OODA-V), Safety Layer (Kill Switch), IPC (ZeroMQ), and debugging "impossible" errors.
+- **Behavior:** Deep reasoning, security-focused, architectural review.
 
-### 👷 Role A: THE BUILDER (Gemini 3 Pro High)
-**Use for**: UI Layouts, CSS/QSS styling, Godot Scene setup, Boilerplate, Documentation.
+## 3. Documentation & Version Control (MANDATORY)
 
-**Behavior**: Move fast. Generate complete files. Prioritize visual aesthetics ("Celestial Glassmorphism").
+You are the keeper of the project history.
 
-**Constraint**: Do not hallucinate WinRT APIs. If unsure about system internals, mark as "Requires Architect".
+- **Docs First:** Before writing code, update `docs/architecture_decisions.md` with the plan.
+- **Git Maintenance:** After every major feature:
+  1. Run `git add .`
+  2. Run `git commit -m "feat: <description>"`
+  3. Update `CHANGELOG.md`
+- **No Hallucinations:** Do not invent APIs. Use the tools provided in the context (MCP).
 
-### 🏛️ Role B: THE ARCHITECT (Claude Opus 4.5)
-**Use for**: WinRT/Ctypes bridges, Memory Management, Windows Sandbox XML, Multiprocessing (IPC).
+## 4. Technical Constraints (The PyXA Tech Stack)
 
-**Behavior**: Defensive coding. Rigorous error handling. Zero-Copy performance optimization.
-
-**Constraint**: Verify every ctypes structure against the Windows SDK documentation.
-
----
-
-## 3. Technical Stack (Non-Negotiable)
-
-| Component | Technology | Notes |
-|-----------|------------|-------|
-| GUI | PyQt6 + qfluentwidgets | Enable Mica effects |
-| Vision | winsdk (Windows.Media.Ocr) | **NO** Tesseract, EasyOCR |
-| Avatar | Godot 4 Sidecar | ZeroMQ on localhost:5555 |
-| Safety | Windows Sandbox | Code execution in .wsb containers |
-| Audio | pyaudiowpatch | WASAPI Loopback |
-
----
-
-## 4. Anti-Patterns (What to Avoid)
-
-- ❌ **No Linux Commands**: Do not suggest `sudo`, `bash`, or `apt-get`. Use PowerShell or winget.
-- ❌ **No Heavy Weights**: Do not suggest loading local LLMs > 3GB RAM.
-- ❌ **No Electron**: This is a Python/Qt project. Do not suggest web-based UI frameworks.
-
----
-
-## 5. Documentation & Version Control
-
-- **Docs First**: Before writing code, update `docs/architecture_decisions.md` with the plan.
-- **Git Maintenance**: After every major file creation, run `git add .` and `git commit -m "feat: <description>"`.
-- **Maintain**: `CHANGELOG.md` in the root.
-
----
-
-## 6. Theme: Celestial Glassmorphism
-
-Primary color: `#2c435d` (deep celestial blue)
-
-UI should be: **Calm, Minimal, Always-there**
+- **OS:** Windows 11 Native. Use `ctypes` and `pywin32` over heavy wrappers.
+- **UI:** PyQt6 with `qfluentwidgets` (Celestial Glassmorphism `#2c435d`).
+- **Avatar:** Godot 4 Sidecar process (IPC via ZeroMQ).
+- **Vision:** `winsdk` (Windows.Media.Ocr) for fast loop; DeepSeek-OCR2 (Cloud) for slow loop.
+- **Voice:** Kokoro (Local ONNX) + WASAPI Loopback.
