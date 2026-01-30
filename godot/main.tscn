@@ -1,0 +1,24 @@
+[gd_scene load_steps=3 format=3 uid="uid://c8q7y8k8y8k8"]
+
+[ext_resource type="Script" path="res://../godot_scripts/ZMQSubscriber.gd" id="1_zmq"]
+[ext_resource type="Script" path="res://../godot_scripts/FloatingController.gd" id="2_float"]
+
+[node name="AvatarRoot" type="Node3D"]
+
+[node name="IPC_Manager" type="Node" parent="."]
+script = ExtResource("1_zmq")
+
+[node name="FloatingAnchor" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("2_float")
+
+[node name="AvatarModel" type="Node3D" parent="FloatingAnchor"]
+# Placeholder for the actual GLB model
+# User will import their VRM/GLB here
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.984808, 0.173648, 0, -0.173648, 0.984808, 0, 0.5, 2.0)
+fov = 45.0
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866025, -0.433013, 0.25, 0, 0.5, 0.866025, -0.5, -0.75, 0.433013, 0, 5, 0)

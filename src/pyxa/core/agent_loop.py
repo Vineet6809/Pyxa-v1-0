@@ -428,13 +428,18 @@ class AgentLoop(QThread):
         print(f"[AGENT]    Active window: {self._context.active_window}")
     
     def _decide(self) -> None:
-        """DECIDE: Query LLM for next action."""
+        """DECIDE: Query LLM for next action with dynamic tool context."""
+        from pyxa.brain.prompts import get_system_prompt
+        
         godot_bridge.send_state(AgentState.THINKING)
         print("[AGENT] 🧠 DECIDE: Querying LLM for action...")
         
+        # Get fresh system prompt with current tool definitions
+        system_prompt = get_system_prompt()
+        
         # Call LLM
         llm_response = self._llm_engine.predict(
-            system_prompt=SYSTEM_PROMPT,
+            system_prompt=system_prompt,
             user_query=self._context.semantic_context
         )
         
@@ -446,10 +451,16 @@ class AgentLoop(QThread):
         confidence = llm_response.get("confidence", 0.5)
         expected_effect = llm_response.get("expected_effect", "Unknown")
         
+        # Log tool calls specifically
+        if action_type == "call_tool":
+            tool_name = params.get("tool_name", "unknown")
+            tool_args = params.get("args", {})
+            print(f"[AGENT]    🔧 TOOL CALL: {tool_name}({tool_args})")
+        
         self._context.planned_action = ActionPrimitive(
             action_type=action_type,
             params=params,
-            description=f"{action_type} on {target}",
+            description=f"{action_type} on {target}" if action_type != "call_tool" else f"call_tool:{params.get('tool_name', '?')}",
             expected_effect=expected_effect
         )
         self._context.llm_confidence = confidence
@@ -478,35 +489,29 @@ class AgentLoop(QThread):
         action_type = action.action_type
         
         try:
+            # Create standard action blob
+            action_blob = {
+                "action": action_type,
+                "params": params
+            }
+            
+            # Delegate to Execution Engine (handles primitives + tools + chains)
             if action_type == "speak":
+                # Speak is special as it involves voice engine, not OS inputs?
+                # Actually, speak was handled here explicitly. 
+                # Let's keep speak here or move it to execution engine?
+                # The existing code handled speak specially. 
+                # Let's keep speak special for now as it touches self.voice_engine which is in AgentLoop context.
                 text = params.get("text", "")
                 self._speak(text)
                 self._context.action_executed = True
-                
-            elif action_type == "click":
-                x = params.get("x", 0)
-                y = params.get("y", 0)
-                self._context.action_executed = self._execution_engine.click(x, y)
-                
-            elif action_type == "type":
-                text = params.get("text", "")
-                self._context.action_executed = self._execution_engine.type_text(text)
-                
-            elif action_type == "scroll":
-                clicks = params.get("clicks", 0)
-                self._context.action_executed = self._execution_engine.scroll(clicks)
-                
-            elif action_type == "press_key":
-                key = params.get("key", "enter")
-                self._context.action_executed = self._execution_engine.press_key(key)
-                
-            elif action_type == "wait":
-                time.sleep(0.5)
-                self._context.action_executed = True
-                
             else:
-                print(f"[AGENT]    Unknown action: {action_type}")
-                self._context.action_executed = False
+                self._context.action_executed = self._execution_engine.execute(action_blob)
+
+        except Exception as e:
+            print(f"[AGENT]    Action error: {e}")
+            self._context.action_executed = False
+            godot_bridge.send_state(AgentState.ERROR)
                 
         except Exception as e:
             print(f"[AGENT]    Action error: {e}")
