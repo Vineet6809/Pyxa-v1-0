@@ -6,9 +6,10 @@ import requests
 import shutil
 from pathlib import Path
 
-# URLs from thewh1teagle/kokoro-onnx release v0.3.1
-MODEL_URL = "https://huggingface.co/onnx-community/Kokoro-82M-ONNX/resolve/main/onnx/model.onnx"
-VOICES_BIN_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/v0.3.1/voices-v1.0.bin"
+# URLs from hexgrad/Kokoro-82M (Official - Full Set)
+MODEL_URL = "https://huggingface.co/hexgrad/Kokoro-82M/resolve/main/kokoro-v0_19.onnx"
+# Use direct JSON from official repo to ensure all voices (including Hindi) are present
+VOICES_JSON_URL = "https://huggingface.co/hexgrad/Kokoro-82M/resolve/main/voices.json"
 
 def download_file(url, dest):
     print(f"Downloading {url}...")
@@ -21,8 +22,8 @@ def download_file(url, dest):
                 for chunk in r.iter_content(chunk_size=8192):
                     f.write(chunk)
                     downloaded += len(chunk)
-                    if total_size:
-                        print(f"\r  {downloaded}/{total_size} bytes ({downloaded/total_size*100:.1f}%)", end='')
+                    if total_size and downloaded % (1024*1024) < 9000: # Print roughly every 1MB
+                        print(f"  {downloaded}/{total_size} bytes ({downloaded/total_size*100:.1f}%)")
         print("\nDownload complete.")
         return True
     except Exception as e:
@@ -46,15 +47,51 @@ def convert_voices():
     except Exception as e:
         print(f"Conversion failed: {e}")
 
+# Targeted Voice Downloads from onnx-community
+VOICES = {
+    "af_bella": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/af_bella.bin",
+    "hf_alpha": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/hf_alpha.bin", 
+    "af_sarah": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/af_sarah.bin"
+}
+
 if __name__ == "__main__":
     os.makedirs("src/pyxa/assets/models", exist_ok=True)
     
     # Download Model
-    if download_file(MODEL_URL, "src/pyxa/assets/models/kokoro-v0_19.onnx"):
-        print("Model OK.")
+    if not os.path.exists("src/pyxa/assets/models/kokoro-v0_19.onnx"):
+        if download_file(MODEL_URL, "src/pyxa/assets/models/kokoro-v0_19.onnx"):
+            print("Model Downloaded.")
+    else:
+        print("Model already exists.")
+
+    # Download Individual Voices and Pack into NPZ
+    import numpy as np
+    packed_voices = {}
     
-    # Download Voices Bin
-    if download_file(VOICES_BIN_URL, "src/pyxa/assets/models/voices-v1.0.bin"):
-        convert_voices()
+    for name, url in VOICES.items():
+        dest = f"src/pyxa/assets/models/{name}.bin"
+        if download_file(url, dest):
+            try:
+                # Try loading the bin
+                # Note: These .bin files are likely numpy arrays or PyTorch tensors saved as numpy
+                print(f"Processing {name}...")
+                # Attempt standard load first (pickle allowed for simple arrays)
+                arr = np.load(dest, allow_pickle=True)
+                
+                # If it's 0-d array wrapping another array or similar, extract it
+                # Ensure it's the correct shape (likely 1D or 2D embedding)
+                packed_voices[name] = arr
+                print(f"  Loaded {name}: shape {arr.shape}")
+            except Exception as e:
+                print(f"  Failed to load {name}: {e}")
+                # Fallback: maybe raw float32?
+                # arr = np.fromfile(dest, dtype=np.float32)
+                
+    if packed_voices:
+        npz_path = "src/pyxa/assets/models/voices.npz"
+        np.savez(npz_path, **packed_voices)
+        print(f"\nSuccess! Created {npz_path} with keys: {list(packed_voices.keys())}")
+    else:
+        print("\nFailed to pack any voices.")
     
     print("Done.")

@@ -8,6 +8,7 @@ readme = "README.md"
 [tool.poetry.dependencies]
 python = "^3.10"
 PyQt6 = "^6.7.1"
+qfluentwidgets = "^0.4"
 pyzmq = "^26.2.0"              # The Nervous System (IPC)
 mss = "^9.0.1"                 # Fast Screen Capture
 numpy = ">=1.26.0"              # Buffer management (2.x has Py3.13 wheels)
@@ -27,7 +28,15 @@ gradio_client = "^1.0.0"        # Zero-Cost DeepSeek-OCR2 access
 kokoro-onnx = "^0.3.1"          # Local TTS (ONNX)
 sounddevice = "^0.5.0"          # Audio Playback
 pyaudiowpatch = "^0.2.12"       # WASAPI Loopback Capture
-faster-whisper = "^1.0.0"       # Transcription
+RealtimeSTT = "^0.1.0"            # Phase 4: Hardware Accelerated Hearing
+# ai4bharat-transliteration = "^1.1.0" # REMOVED: Build Failure (requires C++ tools)
+ai4bharat-transliteration = "^1.1.3" # Added per request (Use .venv_ai4 for actual execution)
+winsdk = "^1.0.0"
+winrt-Windows.Media.SpeechSynthesis = "^3.0.0" # Phase 4: System Voice
+winrt-Windows.Media.Playback = "^3.0.0"        # Phase 4: Audio Output
+indic-transliteration = "^2.3.0"               # Phase 4: Hinglish Middleware
+onnxruntime = "^1.17.0"             # Required for transcoding
+
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"

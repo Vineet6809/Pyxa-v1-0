@@ -65,3 +65,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Audio Routing**:
     - **Ears**: Non-blocking queue-based capture with Energy VAD.
     - **Mouth**: Stereo-forced output via `sounddevice` to support Windows drivers.
+
+### Added - Phase 4: Voice & Avatar Overhaul
+- **Hearing**: Replaced manual implementation with `RealtimeSTT` (Hardware-Accelerated VAD + WebRTC).
+    - Supports Microphone and System/Loopback Audio.
+- **Speech**: Implemented `HybridSpeechEngine`.
+    - **System Voice**: Low-latency `winrt.windows.media.speechsynthesis` (Neutral).
+    - **Emotional Voice**: `Kokoro-82M` (ONNX) for expressive output.
+    - **Hinglish Middleware**: `indic-transliteration` for Roman -> Devanagari conversion.
+- **Avatar**: `procedural.py` Sine-Wave Animation Logic (Audio Reactive).
+
+### Added - Phase 4 Refinement (PyXA 2.0)
+- **Voice Mixing**: Implemented 60/40 British (`bf_emma`) + Hindi (`hf_alpha`) recipe for "Neerja-Clone" accent.
+- **HinglishProcessor**: Added `src/pyxa/voice/tts.py` with `ai4bharat` CLI wrapper and `indic-transliteration` automatic fallback.
+- **Hybrid Engine**: `VoiceEngine` class supporting FAST (WinRT) and DEEP (Kokoro Mixed) modes.

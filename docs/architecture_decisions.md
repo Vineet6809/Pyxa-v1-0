@@ -389,3 +389,25 @@ To balance real-time responsiveness with deep understanding, PyXA uses two disti
 - **Inference**: Batched audio (>1s) sent to `WhisperModel.transcribe`.
 - **Output**: Transcribed text emitted via callback/signal to the Brain.
 
+---
+
+## 2026-01-29: Phase 4 - Voice & Avatar Overhaul
+
+### Decision: Upgrade to RealtimeSTT for Hearing
+**Decision**: Replace manual `ears.py` logic with `RealtimeSTT` library.
+**Reasoning**:
+- **Reliability**: `RealtimeSTT` handles buffering, VAD (WebRTC), and Wake Words efficiently.
+- **Simplicity**: Reduces maintenance code in `ears.py`.
+
+### Decision: Hybrid Speech Output (The Mouth)
+**Decision**: Use a Dual-Engine approach in `speech.py`.
+1.  **System Engine** (`winsdk.windows.media.speechsynthesis`): Low latency, Neutral/Assistant tone.
+2.  **Emotional Engine** (`kokoro-onnx`): High latency, Expressive tone.
+**Middleware**: `ai4bharat-transliteration` converts Hinglish -> Hindi Script -> TTS, ensuring correct pronunciation.
+
+### Decision: Procedural Avatar
+**Decision**: Replace Physics-based Rig with Sine-Wave Procedural Animation.
+**Reasoning**:
+- **Performance**: Physics engine was overkill for simple "floating" effect.
+- **Control**: Sine waves allow precise synchronization with audio amplitude (Lip Sync).
+

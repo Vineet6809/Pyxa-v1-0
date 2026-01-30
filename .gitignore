@@ -58,3 +58,13 @@ models/
 # Logs
 *.log
 logs/
+
+# Build Artifacts & Logs
+.python310/
+.venv_ai4/
+install_log.txt
+debug_input.txt
+python-installer.exe
+scripts/transliterate_cli.py
+scripts/test_*.py
+scripts/probe_*.py
