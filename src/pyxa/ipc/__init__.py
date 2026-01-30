@@ -11,18 +11,20 @@ Endpoint: 127.0.0.1:5555
 
 from pyxa.ipc.godot_bridge import (
     MessageType,
-    AvatarState,
-    GodotMessage,
+    AgentState,
+    Emotion,
+    IPCMessage,
     GodotBridge,
     godot_bridge,
-    create_agent_ipc_callback,
+    create_agent_loop_callback,
 )
 
 __all__ = [
     "MessageType",
-    "AvatarState",
-    "GodotMessage",
+    "AgentState",
+    "Emotion",
+    "IPCMessage",
     "GodotBridge",
     "godot_bridge",
-    "create_agent_ipc_callback",
+    "create_agent_loop_callback",
 ]
