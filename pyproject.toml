@@ -36,6 +36,10 @@ winrt-Windows.Media.SpeechSynthesis = "^3.0.0" # Phase 4: System Voice
 winrt-Windows.Media.Playback = "^3.0.0"        # Phase 4: Audio Output
 indic-transliteration = "^2.3.0"               # Phase 4: Hinglish Middleware
 onnxruntime = "^1.17.0"             # Required for transcoding
+lancedb = "^0.27.0"                 # Phase 6: Vector Memory
+pandas = "^2.0.0"                   # Phase 6: Data Processing
+uiautomation = "^2.0.0"             # Phase 6: Windows UI Automation
+duckduckgo-search = "^6.0.0"        # Phase 6: Web Grounding
 
 
 [tool.poetry.group.dev.dependencies]
