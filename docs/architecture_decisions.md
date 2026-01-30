@@ -394,10 +394,12 @@ To balance real-time responsiveness with deep understanding, PyXA uses two disti
 ## 2026-01-29: Phase 4 - Voice & Avatar Overhaul
 
 ### Decision: Upgrade to RealtimeSTT for Hearing
-**Decision**: Replace manual `ears.py` logic with `RealtimeSTT` library.
+**Decision**: Replace manual `ears.py` logic with `RealtimeSTT` library wrapping `HearingSystem`.
 **Reasoning**:
 - **Reliability**: `RealtimeSTT` handles buffering, VAD (WebRTC), and Wake Words efficiently.
-- **Simplicity**: Reduces maintenance code in `ears.py`.
+- **Constraints**: Configured with `compute_type='int8'` and `cpu_threads=2` for i5-1235U.
+- **Wake Word**: "Jarvis" or "PyXA" triggers active listening.
+- **Loopback**: `pyaudiowpatch` used to discover System Audio device for "System Ear".
 
 ### Decision: Hybrid Speech Output (The Mouth)
 **Decision**: Use a Dual-Engine approach in `speech.py`.

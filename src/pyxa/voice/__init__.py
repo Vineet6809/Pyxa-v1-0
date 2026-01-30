@@ -7,8 +7,9 @@ Components:
 """
 
 from enum import Enum
-from .ears import HearingEngine
+from .ears import HearingSystem
 from .speech import HybridSpeechEngine
+from .tts import VoiceEngine, TTSMode
 
 class VoiceState(Enum):
     """Current state of the voice system."""
@@ -17,4 +18,4 @@ class VoiceState(Enum):
     SPEAKING = "speaking"
     PROCESSING = "processing"
 
-__all__ = ["VoiceState", "HearingEngine", "HybridSpeechEngine"]
+__all__ = ["VoiceState", "HearingSystem", "HybridSpeechEngine", "VoiceEngine", "TTSMode"]

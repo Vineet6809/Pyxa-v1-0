@@ -79,3 +79,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Voice Mixing**: Implemented 60/40 British (`bf_emma`) + Hindi (`hf_alpha`) recipe for "Neerja-Clone" accent.
 - **HinglishProcessor**: Added `src/pyxa/voice/tts.py` with `ai4bharat` CLI wrapper and `indic-transliteration` automatic fallback.
 - **Hybrid Engine**: `VoiceEngine` class supporting FAST (WinRT) and DEEP (Kokoro Mixed) modes.
+- **Hearing System**: Implemented `HearingSystem` wrapping `RealtimeSTT` with Wake Word detection ('Jarvis') and Loopback support.
