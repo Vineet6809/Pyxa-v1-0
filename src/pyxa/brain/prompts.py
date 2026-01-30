@@ -100,6 +100,31 @@ You MUST respond with ONLY a valid JSON object. No markdown fences, no explanati
 - NEVER click system areas (taskbar, system tray) without explicit intent.
 - NEVER type passwords unless explicitly told.
 - If unsure, output {{"action": "wait", "thought": "Clarification needed"}}.
+
+## Planning Mode (Multi-Step Tasks)
+If the user request requires MULTIPLE steps (e.g., "Organize my downloads", "Find and open a file"):
+1. Output a special action with `"action": "create_plan"`.
+2. In the `"params"`, specify the goal as `"query"`.
+
+Example:
+```json
+{{
+  "thought": "This is a complex task needing multiple steps. I will create a plan.",
+  "action": "create_plan",
+  "params": {{"query": "Organize downloads by file type"}},
+  "confidence": 0.9,
+  "expected_effect": "System will decompose this into atomic tool calls"
+}}
+```
+
+The Planner will automatically decompose your query into steps like:
+- Step 1: list_files(path="...")
+- Step 2: move_file(source="...", dest="...")
+
+Use Planning Mode when:
+- The request involves 2+ logical steps.
+- The output of one action is needed as input for another.
+- The request is ambiguous and needs breakdown.
 """
 
 # Backwards compatibility - called once at module load

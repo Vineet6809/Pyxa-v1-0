@@ -154,12 +154,31 @@ class PyXAMainWindow(QWidget):
         self._position_sidecar()
         
         # 3. Enable Mica (if available via qfluentwidgets)
+        # 3. Enable Mica (if available via qfluentwidgets AND DWM supported)
         if HAS_FLUENT:
             try:
-                self.window_effect = WindowEffect()
-                self.window_effect.setMicaEffect(self.winId(), isDarkMode=True)
-            except Exception:
-                pass  # Fallback to pure Qt painting
+                # Check DWM Composition (Prevent COM Exception 0x80263001)
+                import ctypes
+                composition_enabled = ctypes.c_bool()
+                ctypes.windll.dwmapi.DwmIsCompositionEnabled(ctypes.byref(composition_enabled))
+                
+                if composition_enabled.value:
+                    self.window_effect = WindowEffect()
+                    self.window_effect.setMicaEffect(self.winId(), isDarkMode=True)
+                    print("[UI] Mica Effect Enabled")
+                else:
+                    print("[UI] DWM Composition Disabled - Using Fallback Styling")
+                    self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
+                    self.setStyleSheet("""
+                        PyXAMainWindow {
+                            background-color: #2c435d;
+                            border: 1px solid #b4a7d6;
+                            border-radius: 10px;
+                        }
+                    """)
+            except Exception as e:
+                print(f"[UI] Mica Init Failed: {e}")
+                # Fallback handled by generic painting or stylesheet above
         
         # 4. UI Setup
         self._drag_position = QPoint()

@@ -535,7 +535,7 @@ class AgentLoop(QThread):
                 self._context.action_executed = True
                 
             elif action_type == "call_tool":
-                # Phase 7: Dynamic Tool Execution
+                # Dynamic Tool Execution
                 from pyxa.skills.registry import SkillRegistry
                 tool_name = params.get("tool_name")
                 tool_args = params.get("args", {})
@@ -544,8 +544,22 @@ class AgentLoop(QThread):
                 result = SkillRegistry.execute_skill(tool_name, tool_args)
                 print(f"[AGENT]    Skill Result: {result}")
                 
-                result = SkillRegistry.execute_skill(tool_name, tool_args)
-                print(f"[AGENT]    Skill Result: {result}")
+                self._context.action_executed = True
+                
+            elif action_type == "create_plan":
+                # Phase 7: Advanced Reasoning - TaskPlanner
+                from pyxa.brain.planner import task_planner
+                query = params.get("query", "")
+                
+                print(f"[AGENT]    📋 PLANNING: {query}")
+                plan = task_planner.create_plan(query)
+                
+                if plan.steps:
+                    print(f"[AGENT]    Plan has {len(plan.steps)} steps. Executing...")
+                    result = task_planner.execute_plan(plan)
+                    print(f"[AGENT]    Plan Result: {result}")
+                else:
+                    print(f"[AGENT]    Plan empty or error: {plan.error}")
                 
                 self._context.action_executed = True
                 
@@ -564,6 +578,32 @@ class AgentLoop(QThread):
         
         print(f"[AGENT]    Executed: {self._context.action_executed}")
     
+    
+    def _speak(self, text: str) -> None:
+        """Speak text and sync with avatar emotion."""
+        print(f"[AGENT] 🗣️ {text}")
+        
+        # 1. Analyze Sentiment
+        try:
+            emotion_str = sentiment_analyzer.get_emotion(text)
+            # Map string to Enum
+            emotion = Emotion(emotion_str)
+            
+            print(f"[AGENT]    Emotion: {emotion.name}")
+            godot_bridge.send_emotion(emotion)
+            godot_bridge.send_state(AgentState.SPEAKING)
+            
+        except Exception as e:
+            print(f"[AGENT]    Emotion Error: {e}")
+            godot_bridge.send_state(AgentState.SPEAKING)
+
+        # 2. TTS
+        if self._voice_enabled and self.voice_engine:
+            self.voice_engine.speak(text)
+            
+        # 3. Return to Idle/Observing
+        godot_bridge.send_state(AgentState.IDLE)
+
     def _verify(self) -> bool:
         """VERIFY: Check if action changed the screen (pHash comparison)."""
         godot_bridge.send_state(AgentState.OBSERVING)

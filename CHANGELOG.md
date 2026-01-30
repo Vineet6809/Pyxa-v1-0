@@ -27,6 +27,11 @@ All notable changes to the PyXA project will be documented in this file.
     - `_verify` now supports conditional memory logging.
 
 ### Fixed
+- **Startup Stability**:
+    - Fixed infinite recursion loop caused by `multiprocessing` spawn on import (Lazy loaded Voice Stack).
+    - Fixed `AttributesError` in Agent Loop due to incorrect UI Element access (Object vs Dict).
+    - Fixed `COMException (0x80263001)` on systems with DWM Composition disabled (Added safety check before Mica).
+    - Fixed `mkl_malloc` memory errors by setting `KMP_DUPLICATE_LIB_OK=TRUE` and single-thread OMP mode.
 - Fixed import errors in `pyxa.ipc` package.
 
 ## [0.1.0] - Phase 1-5: Foundation

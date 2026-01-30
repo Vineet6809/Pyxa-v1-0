@@ -40,6 +40,7 @@ lancedb = "^0.27.0"                 # Phase 6: Vector Memory
 pandas = "^2.0.0"                   # Phase 6: Data Processing
 uiautomation = "^2.0.0"             # Phase 6: Windows UI Automation
 duckduckgo-search = "^6.0.0"        # Phase 6: Web Grounding
+textblob = "^0.17.1"                # Phase 7: Sentiment Analysis
 
 
 [tool.poetry.group.dev.dependencies]
