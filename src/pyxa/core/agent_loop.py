@@ -25,6 +25,7 @@ References:
 - PyXA Research Section 2.2: The OODA-V Loop
 - PyXA Research Section 6.1: Action Primitives
 - PyXA Research Section 6.2: The Self-Correction Loop
+- PyXA Research Section 7.3: The "Cat" UI (Mini Mode)
 """
 
 import time
@@ -40,6 +41,7 @@ from pyxa.core.execution import ExecutionEngine
 from pyxa.vision import vision_engine, VisionMode
 from pyxa.brain.llm import LlmEngine
 from pyxa.brain.prompts import SYSTEM_PROMPT, USER_PROMPT_TEMPLATE, DIAGNOSIS_PROMPT
+from pyxa.ipc.godot_bridge import godot_bridge, AgentState
 
 # pHash for verification
 try:
@@ -76,7 +78,7 @@ class ActionPrimitive:
     These are the ONLY operations the agent can perform.
     Each primitive is wrapped in verification logic.
     """
-    action_type: str  # click, type, drag, hotkey, wait_for_ui
+    action_type: str  # click, type, drag, hotkey, wait_for_ui, speak
     params: Dict[str, Any] = field(default_factory=dict)
     description: str = ""
     expected_effect: str = ""  # What VERIFY should look for
@@ -158,8 +160,10 @@ class AgentLoop(QThread):
         self._user_goal = "Observe and wait for instructions."  # Default goal
         
         # Phase 4: Voice Stack
-        # Lazy load to prevent UI blocking on startup if models are heavy?
-        # For now, init directly as requested.
+        self.hearing_system = None
+        self.voice_engine = None
+        self._voice_enabled = False
+        
         try:
             from pyxa.voice import HearingSystem, VoiceEngine
             self.hearing_system = HearingSystem()
@@ -167,10 +171,7 @@ class AgentLoop(QThread):
             self._voice_enabled = True
         except Exception as e:
             print(f"[AGENT] Voice Stack Init Failed: {e}")
-            self.hearing_system = None
-            self.voice_engine = None
-            self._voice_enabled = False
-    
+
     def set_ipc_callback(self, callback: Callable[[str, Dict], None]) -> None:
         self._ipc_callback = callback
     
@@ -223,9 +224,16 @@ class AgentLoop(QThread):
         print("[AGENT] Agent loop starting (OODA-V)")
         print("[AGENT] ═══════════════════════════════════════")
         
+        # Connect Godot Bridge
+        godot_bridge.connect()
+        
         self._stop_requested = False
         self._paused = False
         self._context = LoopContext()
+        
+        # Start ears if enabled
+        if self._voice_enabled and self.hearing_system:
+            self.hearing_system.start()
         
         try:
             while not self._should_stop():
@@ -234,6 +242,7 @@ class AgentLoop(QThread):
                     reason = "Kill switch engaged" if is_kill_switch_engaged() else "Safety check failed"
                     self.agent_halted.emit(reason)
                     print(f"[AGENT] ⛔ HALTED: {reason}")
+                    godot_bridge.send_state(AgentState.ERROR)
                     break
                 
                 while self._is_paused() and not self._should_stop():
@@ -290,14 +299,42 @@ class AgentLoop(QThread):
             import traceback
             traceback.print_exc()
             self.error_occurred.emit(error_msg)
-        
-            self.error_occurred.emit(error_msg)
+            godot_bridge.send_state(AgentState.ERROR)
         
         finally:
             if self._voice_enabled and self.hearing_system:
                 self.hearing_system.stop()
+            godot_bridge.disconnect()
             self._notify_phase(AgentPhase.IDLE)
             print(f"[AGENT] Agent loop stopped after {self._context.cycle_count} cycles")
+
+    def _speak(self, text: str) -> None:
+        """Helper to speak and update Avatar via IPC."""
+        if not self._voice_enabled or not self.voice_engine:
+            print(f"[AGENT] 🔇 Speak (Synthesizer Missing): {text}")
+            return
+            
+        print(f"[AGENT] 🗣️ SPEAKING: {text}")
+        
+        # Notify Godot
+        godot_bridge.send_state(AgentState.SPEAKING)
+        # We could send visemes here if we had them
+        
+        # Mute ears to prevent feedback
+        if self.hearing_system:
+             self.hearing_system.set_agent_speaking(True)
+             
+        # Speak (Blocking or Async? speak() is async in previous View)
+        # We are in QThread, but we don't have an event loop unless we made one.
+        # _run_async helper is available.
+        self._run_async(self.voice_engine.speak(text))
+        
+        # Unmute
+        if self.hearing_system:
+             self.hearing_system.set_agent_speaking(False)
+             
+        # Return to Acting/Idle
+        godot_bridge.send_state(AgentState.ACTING)
 
     # --- Phase Logic ---
 
@@ -305,22 +342,23 @@ class AgentLoop(QThread):
         """OBSERVE: Capture screen and check ears."""
         print("[AGENT] 👁️ OBSERVE: Capturing screen and listening...")
 
-        # 1. Check Voice Input (The Ears)
+        # 1. Check Voice Input
         if self._voice_enabled and self.hearing_system:
-            voice_text = self.hearing_system.text()
-            if voice_text:
-                print(f"[AGENT] 👂 HEARD: '{voice_text}'")
-                self._context.voice_command = voice_text
-                # If we hear something, we might want to override user_goal or set a flag
-                # For now, just store it for Orient.
+            # Polling return (text, source)
+            voice_data = self.hearing_system.listen() 
+            if voice_data:
+                text, source = voice_data
+                print(f"[AGENT] 👂 HEARD ({source}): '{text}'")
+                if source == "USER":
+                    self._context.voice_command = text
+                    # Wake Word Logic: Implicitly handled by RealtimeSTT waking up
+                    # We treat user input as a trigger to Orient immediately
+                else:
+                    # System audio (monitoring) - logged but maybe not commanding yet
+                    pass
             else:
                 self._context.voice_command = None
         
-        # 2. Start Hearing if not running (Idempotent)
-        # Note: We start it once at loop start usually, but let's ensure it's active
-        if self._voice_enabled and self.hearing_system and not self.hearing_system.running:
-             self.hearing_system.start(callback=None) # We use polling, so no callback needed for logic
-
         try:
             # Execute async vision capture synchronously
             vision_result = self._run_async(
@@ -355,7 +393,7 @@ class AgentLoop(QThread):
         """ORIENT: Build semantic context with active window."""
         print("[AGENT] 🧭 ORIENT: Building semantic context...")
         
-        # Get active window title via Win32 API
+        # Get active window title
         try:
             hwnd = user32.GetForegroundWindow()
             length = user32.GetWindowTextLengthW(hwnd)
@@ -364,16 +402,15 @@ class AgentLoop(QThread):
             self._context.active_window = buffer.value or "Unknown"
         except Exception as e:
             self._context.active_window = "Unknown"
-            print(f"[AGENT]    Failed to get window: {e}")
         
         # Build semantic context for LLM
         ocr_text = self._context.ocr_data.get("text", "") if self._context.ocr_data else ""
         ui_elements = self._context.ocr_data.get("elements", []) if self._context.ocr_data else []
         
-        # Format UI elements as bounding box list
+        # Format UI elements
         elements_str = "\n".join([
             f"- [{e.text[:30]}...] at ({e.bounding_box.x}, {e.bounding_box.y})"
-            for e in ui_elements[:20]  # Limit to 20 elements
+            for e in ui_elements[:20]
         ]) if ui_elements else "No UI elements detected."
         
         self._context.semantic_context = USER_PROMPT_TEMPLATE.format(
@@ -392,15 +429,16 @@ class AgentLoop(QThread):
     
     def _decide(self) -> None:
         """DECIDE: Query LLM for next action."""
+        godot_bridge.send_state(AgentState.THINKING)
         print("[AGENT] 🧠 DECIDE: Querying LLM for action...")
         
-        # Call LLM with Digital Operator persona
+        # Call LLM
         llm_response = self._llm_engine.predict(
             system_prompt=SYSTEM_PROMPT,
             user_query=self._context.semantic_context
         )
         
-        # Parse LLM response
+        # Parse result
         action_type = llm_response.get("action", "wait")
         params = llm_response.get("params", {})
         thought = llm_response.get("thought", "No reasoning provided")
@@ -425,25 +463,27 @@ class AgentLoop(QThread):
         
         print(f"[AGENT]    Thought: {thought}")
         print(f"[AGENT]    Planned: {action_type} -> {target}")
-        print(f"[AGENT]    Confidence: {confidence:.2%}")
     
     def _act(self) -> None:
-        """ACT: Execute planned action via ExecutionEngine."""
+        """ACT: Execute planned action."""
+        godot_bridge.send_state(AgentState.ACTING)
         print("[AGENT] ⚡ ACT: Executing action...")
         
-        # Store pre-action screen hash
         self._context.pre_action_hash = self._compute_screen_hash()
         
         action = self._context.planned_action
-        if not action:
-            self._context.action_executed = False
-            return
+        if not action: return
         
         params = action.params
         action_type = action.action_type
         
         try:
-            if action_type == "click":
+            if action_type == "speak":
+                text = params.get("text", "")
+                self._speak(text)
+                self._context.action_executed = True
+                
+            elif action_type == "click":
                 x = params.get("x", 0)
                 y = params.get("y", 0)
                 self._context.action_executed = self._execution_engine.click(x, y)
@@ -465,91 +505,81 @@ class AgentLoop(QThread):
                 self._context.action_executed = True
                 
             else:
-                print(f"[AGENT]    Unknown action type: {action_type}")
+                print(f"[AGENT]    Unknown action: {action_type}")
                 self._context.action_executed = False
                 
         except Exception as e:
             print(f"[AGENT]    Action error: {e}")
             self._context.action_executed = False
+            godot_bridge.send_state(AgentState.ERROR)
         
         print(f"[AGENT]    Executed: {self._context.action_executed}")
     
     def _verify(self) -> bool:
         """VERIFY: Check if action changed the screen (pHash comparison)."""
+        godot_bridge.send_state(AgentState.OBSERVING)
         print("[AGENT] ✓ VERIFY: Checking action result...")
-        time.sleep(self.VERIFY_DELAY)  # Allow UI to update
+        time.sleep(self.VERIFY_DELAY)
         
-        # Compute post-action hash
+        # Don't verify "speak" actions via visual hash usually, unless we expect UI change?
+        # For now, treat speak as always verified visually (or just skip check)
+        if self._context.planned_action.action_type == "speak":
+            self._context.verification_passed = True
+            return True
+
         self._context.post_action_hash = self._compute_screen_hash()
         
-        # Compare hashes
         if self._context.pre_action_hash and self._context.post_action_hash:
             if IMAGEHASH_AVAILABLE:
                 try:
                     pre_hash = imagehash.hex_to_hash(self._context.pre_action_hash)
                     post_hash = imagehash.hex_to_hash(self._context.post_action_hash)
-                    diff = pre_hash - post_hash  # Hamming distance
+                    diff = pre_hash - post_hash
                     
-                    # diff == 0 means IDENTICAL screens (action failed)
-                    # diff > 0 means screens CHANGED (action succeeded)
                     if diff == 0 and self._context.planned_action.action_type != "wait":
-                        print(f"[AGENT]    pHash diff: {diff} (UNCHANGED - triggering self-correction)")
+                        print(f"[AGENT]    pHash diff: {diff} (UNCHANGED)")
                         self._context.verification_passed = False
                     else:
-                        print(f"[AGENT]    pHash diff: {diff} (Screen changed)")
+                        print(f"[AGENT]    pHash diff: {diff} (Changed)")
                         self._context.verification_passed = True
-                        
-                except Exception as e:
-                    print(f"[AGENT]    Hash comparison error: {e}")
-                    self._context.verification_passed = True  # Assume success on error
+                except:
+                    self._context.verification_passed = True
             else:
-                # Fallback: timestamp heuristic (always pass)
                 self._context.verification_passed = True
         else:
             self._context.verification_passed = True
-        
-        status = "✅ PASSED" if self._context.verification_passed else "❌ FAILED"
-        print(f"[AGENT]    Verification: {status}")
+            
         return self._context.verification_passed
     
     def _compute_screen_hash(self) -> Optional[str]:
-        """Compute perceptual hash of current screen."""
         if not IMAGEHASH_AVAILABLE:
             return f"ts_{int(time.time() * 1000)}"
-        
         try:
-            # Capture screen via VisionEngine
             vision_result = self._run_async(
                 vision_engine.capture_and_process(mode=VisionMode.FAST)
             )
-            
             if vision_result.image_buffer is not None:
-                # Convert numpy array to PIL Image
                 img = Image.fromarray(vision_result.image_buffer)
-                # Compute perceptual hash
-                phash = imagehash.phash(img)
-                return str(phash)
+                return str(imagehash.phash(img))
         except Exception as e:
-            print(f"[AGENT]    Hash computation error: {e}")
-        
+            print(f"[AGENT]    Hash error: {e}")
         return None
     
     def _self_correct(self) -> None:
-        """SELF-CORRECT: Diagnose failure and retry with corrective action."""
+        """SELF-CORRECT: Diagnose and retry."""
         self._context.correction_attempts += 1
-        print(f"[AGENT] 🔄 SELF-CORRECT: Attempt {self._context.correction_attempts}/{self._context.max_corrections}")
+        godot_bridge.send_state(AgentState.THINKING)
+        print(f"[AGENT] 🔄 SELF-CORRECT Attempt {self._context.correction_attempts}")
         
-        # Build diagnosis prompt
         previous_action = self._context.planned_action
         ocr_text = self._context.ocr_data.get("text", "") if self._context.ocr_data else ""
         
         diagnosis_query = DIAGNOSIS_PROMPT.format(
-            previous_action=f"{previous_action.action_type} with params {previous_action.params}" if previous_action else "None",
+            previous_action=f"{previous_action.action_type} params={previous_action.params}" if previous_action else "None",
             expected_effect=previous_action.expected_effect if previous_action else "Unknown",
             ocr_text=ocr_text[:1500] if ocr_text else "No text detected"
         )
         
-        # Ask LLM for corrective action
         corrective_response = self._llm_engine.predict(
             system_prompt=SYSTEM_PROMPT,
             user_query=diagnosis_query
@@ -558,25 +588,17 @@ class AgentLoop(QThread):
         self._context.error_diagnosis = corrective_response.get("thought", "Unknown error")
         print(f"[AGENT]    Diagnosis: {self._context.error_diagnosis}")
         
-        # Update planned action with corrective action
         self._context.planned_action = ActionPrimitive(
             action_type=corrective_response.get("action", "wait"),
             params=corrective_response.get("params", {}),
-            description=f"Corrective: {corrective_response.get('action', 'wait')}",
-            expected_effect=corrective_response.get("expected_effect", "Correction")
+            description=f"Corrective: {corrective_response.get('action')}",
+            expected_effect="Correction"
         )
         
-        # Execute corrective action
         self._act()
 
 
 # Module-level singleton
 agent_loop = AgentLoop()
 
-__all__ = [
-    "AgentPhase",
-    "ActionPrimitive",
-    "LoopContext",
-    "AgentLoop",
-    "agent_loop",
-]
+__all__ = ["AgentPhase", "ActionPrimitive", "LoopContext", "AgentLoop", "agent_loop"]

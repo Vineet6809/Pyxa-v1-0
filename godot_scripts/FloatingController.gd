@@ -1,60 +1,65 @@
 extends Node3D
-class_name FloatingController
 
-"""
-FloatingController.gd
-Stateless "Paimon-style" Levitating Kinematics.
-ARCHITECT: Pure sine-wave physics with velocity-based visual feedback.
-"""
+# Paimon-Style Floating Controller
+# No physics engine used. Pure procedural animation.
 
-# -- Configuration --
-@export_group("Levitation Physics")
-@export var hover_amplitude: float = 0.15  # Height variation in meters
-@export var hover_frequency: float = 2.5   # Breaths per second
-@export var vertical_bias: float = 1.4     # Base height from ground
+@export_group("Floating")
+@export var hover_speed: float = 2.0
+@export var hover_amplitude: float = 0.5
+@export var reaction_speed: float = 5.0
 
-@export_group("Inertial Tilt")
-@export var tilt_sensitivity: float = 0.5  # Rotation Z per unit of velocity
-@export var smoothing_speed: float = 8.0   # Lerp weight for visual recovery
+@export_group("Kinematics")
+@export var max_velocity: float = 5.0
+@export var tilt_amount: float = 0.3 # Radians of tilt at max speed
+@export var smooth_time: float = 0.1
 
-# -- State --
-var _total_time: float = 0.0
-var _current_velocity: Vector3 = Vector3.ZERO
-var _last_position: Vector3 = Vector3.ZERO
+var time_accumulator: float = 0.0
+var target_position: Vector3 = Vector3.ZERO
+var current_velocity: Vector3 = Vector3.ZERO
+var initial_y: float = 0.0
 
-func _ready() -> void:
-	_last_position = global_position
-	# Initialize at bias
-	position.y = vertical_bias
+func _ready():
+	initial_y = position.y
+	target_position = position
 
-func _process(delta: float) -> void:
-	_total_time += delta
+func _process(delta):
+	time_accumulator += delta
 	
-	# 1. Apply Sine Wave Hover (The "Breathing" Effect)
-	# Y = Bias + (Amplt * sin(freq * t))
-	var wave_y = vertical_bias + (sin(_total_time * hover_frequency) * hover_amplitude)
-	position.y = wave_y
+	# 1. Vertical Hover (Sine Wave)
+	# y = y0 + sin(t*speed) * amp
+	var vertical_offset = sin(time_accumulator * hover_speed) * hover_amplitude
 	
-	# 2. Calculate Instantaneous Velocity (for Tilt)
-	# We derive this from actual movement to allow external control (PyXA) to drive root
-	var current_pos = global_position
-	# Ignore Y in velocity for tilt calculations (we only want horizontal drag)
-	var horizontal_delta = (current_pos - _last_position) * Vector3(1, 0, 1)
-	var instant_velocity = horizontal_delta / delta
+	# 2. Horizontal Movement (Lerp to Target)
+	# Usually driven by IPC updates setting 'target_position'
+	# Here we smoothly interpolate position
+	var desired_pos = target_position
+	# Override Y for procedural hover
+	desired_pos.y = initial_y + vertical_offset
 	
-	# Smooth out the velocity reading to prevent jitter
-	_current_velocity = _current_velocity.lerp(instant_velocity, delta * smoothing_speed)
+	# Move
+	var prev_pos = position
+	position = position.lerp(desired_pos, delta * reaction_speed)
 	
-	# 3. Apply Tilt based on Horizontal Velocity
-	# Moving Right (+) -> Tilt Left (+) (Standard banking)
-	# Depending on model orientation, check signs. Assuming Z-forward, X-right.
-	var target_tilt = -_current_velocity.x * tilt_sensitivity
+	# Calculate Velocity for Tilt
+	# v = dx / dt
+	var instant_velocity = (position - prev_pos) / delta
+	current_velocity = current_velocity.lerp(instant_velocity, delta / smooth_time)
 	
-	rotation.z = lerp(rotation.z, target_tilt, delta * smoothing_speed)
+	# 3. Velocity Tilt
+	# Tilt forward/back based on Z velocity
+	# Tilt left/right based on X velocity
+	# We rotate the mesh container, not the root, assumed to be child 0 or specific node
+	# For simplicity, we rotate self but careful not to break movement axes if local
 	
-	# Update state
-	_last_position = current_pos
+	var target_rot_x = clamp(current_velocity.z * tilt_amount, -0.5, 0.5)
+	var target_rot_z = clamp(-current_velocity.x * tilt_amount, -0.5, 0.5)
+	
+	rotation.x = lerp_angle(rotation.x, target_rot_x, delta * 5.0)
+	rotation.z = lerp_angle(rotation.z, target_rot_z, delta * 5.0)
 
-# Public API for PyXA to force a "Jolted" state or similar
-func impulse(strength: Vector3) -> void:
-	_current_velocity += strength
+# API for IPC Bridge
+func move_to(pos: Vector3):
+	target_position = pos
+
+func set_speed(speed: float):
+	hover_speed = speed

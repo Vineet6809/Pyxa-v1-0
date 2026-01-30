@@ -1,102 +1,86 @@
 extends Node
-class_name ZMQSubscriber
 
-"""
-ZMQSubscriber.gd
-ARCHITECT: One-way IPC Listener (PyXA -> Godot).
-Requires: godot-zmq extension or compatible bindings.
-Protocol: JSON over TCP.
-"""
+# ZMQ Subscriber for PyXA
+# Requires using a ZMQ GDExtension/Module for Godot.
+# If unavailable, you must switch PyXA to use raw TCP sockets.
 
-# Signals for other components to hook into
-signal emotion_received(emotion_name: String, intensity: float)
-signal speech_state_changed(is_speaking: bool)
-signal pose_command_received(pose_name: String)
+signal state_updated(new_state)
+signal emotion_changed(emotion, intensity)
+signal animation_triggered(anim_name, loop, speed)
+signal audio_cue_received(cue_type)
 
-# -- Configuration --
-@export var connection_str: String = "tcp://127.0.0.1:5555"
-@export var topic_filter: String = "" # Empty = subscribe to everything
-@export var poll_interval: float = 0.016 # ~60 FPS polling
+const PORT = 5555
+const TOPIC = "" # Subscribe to all
 
-# -- Dependencies --
-# Assuming a ZMQContext global or class is available via extension
-var _ctx
-var _subscriber
-var _json = JSON.new()
-var _time_since_poll: float = 0.0
+var ctx
+var socket
+var poller
+var is_connected = false
 
-# -- Animation Refs (Hard reference for Architect strictness) --
-# In a real scene, these should be exported NodePaths
-# But per instructions, mapping 'speaking' -> Mouth Flap directly here or emitting signal
-# We emit signal to decouple, but if immediate effect requested:
-@export var animation_player: AnimationPlayer
+func _ready():
+	print("ZMQ: Initializing Subscriber...")
+	_connect_zmq()
 
-func _ready() -> void:
-	_initialize_zmq()
-
-func _initialize_zmq() -> void:
-	print("[ZMQ] Initializing Subscriber on: ", connection_str)
-	try:
-		# Pseudocode for standard Godot-ZMQ binding
-		# Adjust based on specific extension API
-		if ClassDB.class_exists("ZMQContext"):
-			_ctx = ClassDB.instantiate("ZMQContext")
-			_subscriber = _ctx.socket(2) # SUB
-			_subscriber.connect(connection_str)
-			_subscriber.subscribe(topic_filter)
-			print("[ZMQ] Connected.")
-		else:
-			push_error("[ZMQ] ZMQContext class not found! Is the extension loaded?")
-	except:
-		push_error("[ZMQ] Failed to initialize.")
-
-func _process(delta: float) -> void:
-	if not _subscriber: return
+func _connect_zmq():
+	# Attempt to load ZMQ classes. 
+	# Note: Class names depend on the specific addon (e.g., GodotZMQ vs godot-zmq)
+	# This implementation assumes a standard 'ZMQContext' global class.
 	
-	_time_since_poll += delta
-	if _time_since_poll >= poll_interval:
-		_time_since_poll = 0
-		_poll_messages()
-
-func _poll_messages() -> void:
-	# Non-blocking poll loop
-	# Assuming binding has recv_string or check for availability
-	# while _subscriber.get_available() > 0:
-	# Implementation depends on binding. Defensive generic approach:
-	
-	var msg = _subscriber.recv_string(1) # 1 = NOBLOCK
-	while msg != "":
-		_handle_payload(msg)
-		msg = _subscriber.recv_string(1)
-
-func _handle_payload(raw_string: String) -> void:
-	# PyXA sends: { "emotion": "happy", "speaking": true }
-	var err = _json.parse(raw_string)
-	if err != OK:
-		printerr("[ZMQ] Malformed JSON: ", raw_string)
+	if not ClassDB.class_exists("ZMQContext"):
+		printerr("ZMQ Addon not found! Please install a ZMQ GDExtension or switch PyXA to raw TCP.")
 		return
-		
-	var data = _json.data
-	
-	# 1. Speaking State (Mouth Flap)
-	if "speaking" in data:
-		var speaking = bool(data["speaking"])
-		emit_signal("speech_state_changed", speaking)
-		
-		# Direct Animation Mapping (Simple Flap)
-		if animation_player:
-			if speaking:
-				animation_player.play("mouth_flap_loop")
-			else:
-				animation_player.play("mouth_closed") # or stop()
-	
-	# 2. Emotion
-	if "emotion" in data:
-		var emo = str(data["emotion"])
-		emit_signal("emotion_received", emo, 1.0)
-		# Trigger expression blendshapes would happen in a separate ExpressionController
-		print("[ZMQ] Emotion: ", emo)
 
-	# 3. Shutdown
-	if "command" in data and data["command"] == "shutdown":
-		get_tree().quit()
+	ctx = ClassDB.instantiate("ZMQContext")
+	socket = ctx.create_socket(ctx.SUB)
+	
+	# Connect to PyXA (Publisher)
+	var err = socket.connect("tcp://127.0.0.1:%d" % PORT)
+	if err == OK:
+		socket.set_subscribe(TOPIC)
+		is_connected = true
+		print("ZMQ: Connected to localhost:%d" % PORT)
+	else:
+		printerr("ZMQ: Connection failed: %d" % err)
+
+func _process(_delta):
+	if not is_connected: return
+	
+	# Poll for messages
+	# Depending on binding, might be socket.get_string() or socket.recv_string()
+	# We loop to drain the queue
+	while true:
+		var msg = socket.recv_string(1) # 1 = ZMQ_DONTWAIT (Non-blocking)
+		if msg == null or msg == "":
+			break # Empty queue
+			
+		_handle_message(msg)
+
+func _handle_message(json_str: String):
+	var json = JSON.new()
+	var error = json.parse(json_str)
+	if error == OK:
+		var data = json.data
+		if not "type" in data: return
+		
+		var type = data["type"]
+		var payload = data.get("payload", {})
+		
+		print("ZMQ Received: %s" % type)
+		
+		match type:
+			"state_update":
+				emit_signal("state_updated", payload.get("state", "idle"))
+			"emotion":
+				emit_signal("emotion_changed", payload.get("emotion", "neutral"), payload.get("intensity", 1.0))
+			"animation":
+				emit_signal("animation_triggered", payload.get("animation"), payload.get("loop", false), payload.get("speed", 1.0))
+			"audio_cue":
+				emit_signal("audio_cue_received", payload.get("cue"))
+	else:
+		printerr("ZMQ: JSON Parse Error")
+
+func _exit_tree():
+	if socket:
+		socket.close()
+	if ctx:
+		ctx.term()
