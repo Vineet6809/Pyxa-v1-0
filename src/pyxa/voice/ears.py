@@ -1,202 +1,223 @@
 import logging
+import threading
+import queue
+import time
+from typing import Optional, Tuple
+
 try:
     import pyaudiowpatch as pyaudio
 except ImportError:
     pyaudio = None
-    logging.getLogger("PyXA.Hearing").warning("PyAudioWPatch not found. Loopback disabled.")
-import threading
-import time
-import os
-from typing import Optional, Callable
 
-# Architect Role: Defensive Imports
 try:
     from RealtimeSTT import AudioToTextRecorder
     _HAS_REALTIMESTT = True
-except Exception as e:
-    logging.getLogger("PyXA.Hearing").warning(f"RealtimeSTT Import Error: {e}")
+except ImportError:
+    import traceback
+    traceback.print_exc()
     _HAS_REALTIMESTT = False
 
 logger = logging.getLogger("PyXA.Hearing")
 
-class HearingSystem: # Renamed from HearingEngine per prompt
-    def __init__(self, 
-                 model: str = "tiny.en", 
-                 wake_words: list = ["Jarvis", "PyXA", "Computer"],
-                 use_mic: bool = True,
-                 silero_sensitivity: float = 0.4):
-        """
-        Architectural Implementation of the Hearing Module.
-        Constraints: i5-1235U (INT8 quantization), Low VRAM.
-        """
+class HearingSystem:
+    def __init__(self, model: str = "tiny.en", wake_word: str = "Jarvis"):
+        self.running = False
+        self.command_queue = queue.Queue()
+        self.is_agent_speaking = False
+        self.wake_word = wake_word
+        self.model = model
+        
+        # Recorders
+        self.mic_recorder = None
+        self.sys_recorder = None
+        
+        # Threads
+        self.mic_thread = None
+        self.sys_thread = None
+
         if not _HAS_REALTIMESTT:
-            logger.critical("RealtimeSTT library missing. Hearing disabled.")
-            self.recorder = None
+            logger.critical("RealtimeSTT library missing. Hearing Disabled.")
             return
 
-        self.running = False
-        self.wake_words = wake_words
-        self.on_command_callback: Optional[Callable[[str], None]] = None
-        self.is_listening_active = False # State flag for Wake Word vs Active Listening
-        self._command_queue = [] # Buffer for polling interface
-
-        # 1. Device Discovery
-        self.device_index = self._get_device_index(use_mic)
-        
-        # 2. Initialize Recorder with Hardware Optimizations
-        logger.info(f"Initializing Hearing System (Model: {model}, Device: {self.device_index})...")
+        # 1. Initialize Microphone (User Ear)
         try:
-            self.recorder = AudioToTextRecorder(
-                model=model,
-                input_device_index=self.device_index,
-                spinner=False,
-                debug_mode=False,
+            # -1 usually picks default, but explicit is safer if needed. 
+            # RealtimeSTT uses PyAudio internally.
+            logger.info("Initializing Mic Stream...")
+            self.mic_recorder = AudioToTextRecorder(
+                model=self.model,
                 language="en",
+                wake_words=self.wake_word,
+                spinner=False,
                 
-                
-                # Performance / Hardware Constraints
-                compute_type="int8",      # Critical for i5-1235U CPU inference
+                # Hardware / Perf
+                compute_type="int8", 
+                beam_size=1,            # Speed optimization
                 
                 # VAD & Wake Word
-                silero_sensitivity=silero_sensitivity,
-                wake_words=self.wake_words[0] if self.wake_words else None,
-                wake_word_activation_delay=0, # Instant trigger
-                wakeword_backend="openwakeword", # Explicit backend required
+                wakeword_backend="openwakeword",
+                wake_word_activation_delay=0,
                 
-                # Callbacks
-                on_recording_start=self._on_recording_start,
-                on_recording_stop=self._on_recording_stop,
-                on_wakeword_detected=self._on_wakeword_detected
+                # Callbacks (Optional, using internal loop instead)
+                debug_mode=False
             )
-            logger.info("RealtimeSTT Hearing System Online.")
+            logger.info("Mic Stream Online.")
         except Exception as e:
-            logger.critical(f"Hearing System Init Failed: {e}")
-            self.recorder = None
+            logger.error(f"Mic Stream Init Failed: {e}")
 
-    def _get_device_index(self, use_mic: bool) -> Optional[int]:
-        """
-        Robustly finds the audio device index.
-        - use_mic=True: Default Input
-        - use_mic=False: WASAPI Loopback (System Audio)
-        """
+        # 2. Initialize System Audio (Loopback)
+        if pyaudio:
+            try:
+                loopback_idx = self._find_loopback_device()
+                if loopback_idx is not None:
+                    logger.info(f"Initializing System Stream (Device {loopback_idx})...")
+                    self.sys_recorder = AudioToTextRecorder(
+                        model=self.model,
+                        language="en",
+                        input_device_index=loopback_idx,
+                        spinner=False,
+                        compute_type="int8",
+                        beam_size=1,
+                        
+                        # No Wake Word for System Audio (Scanning content)
+                        # Or maybe we want to listen to video audio automatically?
+                        # User didn't specify wake word for system, assumption: continuous listen.
+                        enable_realtime_transcription=True
+                    )
+                    logger.info("System Stream Online.")
+                else:
+                    logger.warning("No Loopback Device Found.")
+            except Exception as e:
+                logger.error(f"System Stream Init Failed: {e}")
+        else:
+            logger.warning("pyaudiowpatch missing. System hearing disabled.")
+
+    def _find_loopback_device(self) -> Optional[int]:
         p = pyaudio.PyAudio()
         idx = None
         try:
-            if use_mic:
-                info = p.get_default_input_device_info()
-                idx = info['index']
-                logger.info(f"Microphone: {info['name']} (Index {idx})")
-            else:
-                # Loopback Logic (System Ear)
+            # 1. Check Default Output (WASAPI)
+            try:
                 wasapi_info = p.get_host_api_info_by_type(pyaudio.paWASAPI)
                 default_speakers = p.get_default_output_device_info()
                 
                 if not default_speakers["isLoopbackDevice"]:
-                    target_name = default_speakers["name"]
-                    found = False
+                    # Iterate to find the loopback counterpart
                     for loopback in p.get_loopback_device_info_generator():
-                        if target_name in loopback["name"]:
+                        if default_speakers["name"] in loopback["name"]:
                             idx = loopback["index"]
-                            logger.info(f"Loopback Found: {loopback['name']} (Index {idx})")
-                            found = True
                             break
-                    if not found:
-                        logger.warning("Exact loopback match not found. Using default loopback generator.")
-                        # Fallback: take first loopback
-                        first = next(p.get_loopback_device_info_generator(), None)
-                        if first:
-                            idx = first['index']
-                            logger.info(f"Fallback Loopback: {first['name']} (Index {idx})")
+                    if idx is None:
+                         # Fallback: First available loopback
+                         gen = p.get_loopback_device_info_generator()
+                         first = next(gen, None)
+                         if first: idx = first["index"]
                 else:
                     idx = default_speakers["index"]
-                    logger.info(f"Default Output is Loopback: {default_speakers['name']} (Index {idx})")
-                    
+            except OSError:
+                # WASAPI might not be default or available
+                pass
+                
         except Exception as e:
-            logger.error(f"Audio Device Discovery Error: {e}")
+            logger.error(f"Loopback Discovery Error: {e}")
         finally:
             p.terminate()
         return idx
 
-    def start(self, callback: Callable[[str], None]):
-        """Starts the main listening thread."""
-        if not self.recorder:
-            return
-            
-        self.on_command_callback = callback
+    def start(self):
+        """Start listening threads"""
         self.running = True
         
-        # Start non-blocking thread
-        self.thread = threading.Thread(target=self._process_loop, daemon=True)
-        self.thread.start()
-        logger.info(f"Hearing Loop Started. Waiting for: {self.wake_words}")
+        if self.mic_recorder:
+            self.mic_thread = threading.Thread(target=self._mic_loop, daemon=True)
+            self.mic_thread.start()
+            
+        if self.sys_recorder:
+            self.sys_thread = threading.Thread(target=self._sys_loop, daemon=True)
+            self.sys_thread.start()
+            
+        logger.info("Hearing System Started.")
 
     def stop(self):
+        """Stop threads and shutdown recorders"""
         self.running = False
-        if self.recorder:
-            self.recorder.shutdown()
-        logger.info("Hearing System Shutdown.")
+        
+        if self.mic_recorder:
+            self.mic_recorder.shutdown()
+        if self.sys_recorder:
+            self.sys_recorder.shutdown()
+            
+        logger.info("Hearing System Stopped.")
 
-    def _process_loop(self):
-        """
-        Continuously capture text.
-        Logic:
-        - If wake words are set, RealtimeSTT filters automatically? 
-          Actually, RealtimeSTT's behavior with wake_words is:
-          It waits for wake word, THEN records specific command.
-        """
-        while self.running and self.recorder:
+    def set_agent_speaking(self, speaking: bool):
+        """Used to prevent self-hearing feedback loops"""
+        self.is_agent_speaking = speaking
+
+    def _mic_loop(self):
+        while self.running and self.mic_recorder:
             try:
-                # text() blocks until a sentence is finalized
-                text = self.recorder.text()
-                
+                # Blocks until text
+                text = self.mic_recorder.text()
                 if text:
-                    self._handle_transcription(text)
-                    
+                    text = text.strip()
+                    if self._is_valid(text):
+                        logger.info(f"USER Detected: {text}")
+                        self.command_queue.put((text, "USER"))
             except Exception as e:
-                logger.error(f"Hearing Loop Error: {e}")
+                logger.error(f"Mic Loop Error: {e}")
                 time.sleep(1)
 
-    def _handle_transcription(self, text: str):
-        text = text.strip()
-        if not text: 
-            return
-            
-        # Hallucination Filter (Whisper specifics)
-        if "Thank you" in text and len(text) < 15:
-            return 
-        if "Amara.org" in text:
-            return
-            
-        logger.info(f"Heard: '{text}'")
-        
-        # If we reached here, RealtimeSTT (if configured with wake words) 
-        # has already validated the input context, OR we are in continuous mode.
-        if self.on_command_callback:
-            self.on_command_callback(text)
-        
-        # Store for polling (Agent Loop integration)
-        self._command_queue.append(text)
+    def _sys_loop(self):
+        while self.running and self.sys_recorder:
+            try:
+                # Check feedback flag
+                if self.is_agent_speaking:
+                    # If agent is speaking, we might want to pause or just discard.
+                    # Since .text() blocks, we can't easily "pause" before it returns 
+                    # unless we shutdown/restart or use a lower level API. 
+                    # Discarding result is safer for now.
+                    # Actually, if we are inside .text(), we are recording.
+                    # If agent speaks, we pick it up. 
+                    # We can try to rely on VAD or just discard result if flag was true continuously?
+                    # Approximation: Discard result if flag is True.
+                    pass
 
+                text = self.sys_recorder.text()
+                
+                if self.is_agent_speaking:
+                    # Discard reflection
+                    continue
+                    
+                if text:
+                    text = text.strip()
+                    if self._is_valid(text):
+                        logger.info(f"SYSTEM Detected: {text}")
+                        # Prefix system audio? or just source.
+                        self.command_queue.put((text, "SYSTEM"))
+                        
+            except Exception as e:
+                logger.error(f"Sys Loop Error: {e}")
+                time.sleep(1)
+
+    def _is_valid(self, text: str) -> bool:
+        if len(text) < 2: return False
+        if "Thank you" in text and len(text) < 15: return False # Whisper hallucination
+        if "Amara.org" in text: return False
+        return True
+
+    def listen(self) -> Optional[Tuple[str, str]]:
+        """
+        Returns (text, source) if available, else None.
+        Non-blocking poll.
+        """
+        try:
+            return self.command_queue.get_nowait()
+        except queue.Empty:
+            return None
+
+    # Legacy support
     def text(self) -> Optional[str]:
-        """
-        Polls for the latest command.
-        Returns the command string if available, else None.
-        Internal queue is cleared on read (consumes command).
-        """
-        if self._command_queue:
-            return self._command_queue.pop(0) # FIFO
+        item = self.listen()
+        if item:
+            return item[0]
         return None
-
-    # --- Callbacks ---
-    def _on_wakeword_detected(self):
-        logger.info(f"Wake Word Detected! Active Listening...")
-        self.is_listening_active = True
-        # Optional: Play a sound here?
-
-    def _on_recording_start(self):
-        # UI Signal: Ears Perked
-        pass
-
-    def _on_recording_stop(self):
-        # UI Signal: Processing
-        pass
