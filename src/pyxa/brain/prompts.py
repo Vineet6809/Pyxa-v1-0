@@ -121,6 +121,9 @@ Screen Size: {width}x{height}
 ## UI Elements (Bounding Boxes)
 {ui_elements}
 
+## Memory Context (Relevant Past)
+{memory_context}
+
 ## User Goal
 {user_goal}
 

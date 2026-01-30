@@ -43,6 +43,12 @@ from pyxa.brain.llm import LlmEngine
 from pyxa.brain.prompts import SYSTEM_PROMPT, USER_PROMPT_TEMPLATE, DIAGNOSIS_PROMPT
 from pyxa.ipc.godot_bridge import godot_bridge, AgentState
 
+# Phase 6 & 7: Skill Registration (Import triggers decorators)
+import pyxa.skills.launcher
+import pyxa.skills.filesystem
+import pyxa.skills.web
+import pyxa.skills.windows_control
+
 # pHash for verification
 try:
     import imagehash
@@ -166,11 +172,11 @@ class AgentLoop(QThread):
         
         try:
             from pyxa.voice import HearingSystem, VoiceEngine
-            self.hearing_system = HearingSystem()
-            self.voice_engine = VoiceEngine()
-            self._voice_enabled = True
+            # Flag available, but init in run() to avoid MP hazards
+            self._voice_enabled_flag = True
         except Exception as e:
-            print(f"[AGENT] Voice Stack Init Failed: {e}")
+            print(f"[AGENT] Voice Stack Import Failed: {e}")
+            self._voice_enabled_flag = False
 
     def set_ipc_callback(self, callback: Callable[[str, Dict], None]) -> None:
         self._ipc_callback = callback
@@ -231,9 +237,22 @@ class AgentLoop(QThread):
         self._paused = False
         self._context = LoopContext()
         
-        # Start ears if enabled
-        if self._voice_enabled and self.hearing_system:
-            self.hearing_system.start()
+        # Initialize Voice Stack (Lazy Load to prevent Multiprocessing Recursion)
+        if self._voice_enabled_flag:
+            try:
+                from pyxa.voice import HearingSystem, VoiceEngine
+                if not self.hearing_system:
+                    print("[AGENT] Initializing Hearing System...")
+                    self.hearing_system = HearingSystem()
+                if not self.voice_engine:
+                    print("[AGENT] Initializing Voice Engine...")
+                    self.voice_engine = VoiceEngine()
+                
+                self.hearing_system.start()
+                self._voice_enabled = True
+            except Exception as e:
+                print(f"[AGENT] Voice Init Failed in run(): {e}")
+                self._voice_enabled = False
         
         try:
             while not self._should_stop():
@@ -408,17 +427,31 @@ class AgentLoop(QThread):
         ui_elements = self._context.ocr_data.get("elements", []) if self._context.ocr_data else []
         
         # Format UI elements
+        # vision_engine returns list of dicts: {'text': str, 'bbox': BoundingBox}
         elements_str = "\n".join([
-            f"- [{e.text[:30]}...] at ({e.bounding_box.x}, {e.bounding_box.y})"
+            f"- [{e['text'][:30]}...] at ({e['bbox'].left}, {e['bbox'].top})"
             for e in ui_elements[:20]
         ]) if ui_elements else "No UI elements detected."
         
+        # Fetch Memory Context (Phase 6)
+        from pyxa.memory import memory_manager
+        memory_query = self._context.voice_command if self._context.voice_command else self._user_goal
+        memories = memory_manager.search_similar(memory_query, limit=3)
+        
+        memory_context = ""
+        if memories:
+            memory_list = [f"- [{m['timestamp']}] {m['user_query']} -> {m['agent_action']}" for m in memories]
+            memory_context = "\n".join(memory_list)
+        else:
+            memory_context = "No relevant past memories found."
+
         self._context.semantic_context = USER_PROMPT_TEMPLATE.format(
             active_window=self._context.active_window,
             width=self._context.observation.get("width", 1920) if self._context.observation else 1920,
             height=self._context.observation.get("height", 1080) if self._context.observation else 1080,
             ocr_text=ocr_text[:2000] if ocr_text else "No text detected.",
             ui_elements=elements_str,
+            memory_context=memory_context,
             user_goal=self._context.voice_command if self._context.voice_command else self._user_goal,
             previous_result="First cycle" if self._context.cycle_count == 1 else (
                 "Success" if self._context.verification_passed else "FAILED - Screen unchanged"
@@ -497,14 +530,25 @@ class AgentLoop(QThread):
             
             # Delegate to Execution Engine (handles primitives + tools + chains)
             if action_type == "speak":
-                # Speak is special as it involves voice engine, not OS inputs?
-                # Actually, speak was handled here explicitly. 
-                # Let's keep speak here or move it to execution engine?
-                # The existing code handled speak specially. 
-                # Let's keep speak special for now as it touches self.voice_engine which is in AgentLoop context.
                 text = params.get("text", "")
                 self._speak(text)
                 self._context.action_executed = True
+                
+            elif action_type == "call_tool":
+                # Phase 7: Dynamic Tool Execution
+                from pyxa.skills.registry import SkillRegistry
+                tool_name = params.get("tool_name")
+                tool_args = params.get("args", {})
+                
+                print(f"[AGENT]    🛠️ EXECUTING SKILL: {tool_name}")
+                result = SkillRegistry.execute_skill(tool_name, tool_args)
+                print(f"[AGENT]    Skill Result: {result}")
+                
+                result = SkillRegistry.execute_skill(tool_name, tool_args)
+                print(f"[AGENT]    Skill Result: {result}")
+                
+                self._context.action_executed = True
+                
             else:
                 self._context.action_executed = self._execution_engine.execute(action_blob)
 
@@ -550,9 +594,21 @@ class AgentLoop(QThread):
                 except:
                     self._context.verification_passed = True
             else:
+                # Timestamp heuristic (always passes if hash unavailable)
                 self._context.verification_passed = True
         else:
+             # Hash missing (maybe tool call?)
             self._context.verification_passed = True
+            
+        # Memory Save Hook (Phase 6)
+        if self._context.verification_passed and self._context.planned_action:
+            action = self._context.planned_action
+            # Don't save 'waiting' or 'observing'
+            if action.action_type not in ["wait", "observing"]:
+                from pyxa.memory import memory_manager
+                goal = self._context.voice_command or self._user_goal
+                print(f"[AGENT] 🧠 LEARNING: {goal} -> {action.description}")
+                memory_manager.add_interaction(goal, action.description)
             
         return self._context.verification_passed
     
