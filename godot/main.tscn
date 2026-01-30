@@ -1,24 +1,34 @@
-[gd_scene load_steps=3 format=3 uid="uid://c8q7y8k8y8k8"]
+[gd_scene load_steps=4 format=3 uid="uid://c8q7y8k8y8k8"]
 
 [ext_resource type="Script" path="res://../godot_scripts/ZMQSubscriber.gd" id="1_zmq"]
 [ext_resource type="Script" path="res://../godot_scripts/FloatingController.gd" id="2_float"]
+[ext_resource type="PackedScene" uid="uid://c4h3gwhxvita5" path="res://models/paimon/scene.gltf" id="3_model"]
 
-[node name="AvatarRoot" type="Node3D"]
+[node name="AvatarRoot" type="Node3D" unique_id=38070134]
 
-[node name="IPC_Manager" type="Node" parent="."]
+[node name="IPC_Manager" type="Node" parent="." unique_id=2101425952]
 script = ExtResource("1_zmq")
 
-[node name="FloatingAnchor" type="Node3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+[node name="FloatingAnchor" type="Node3D" parent="." unique_id=212685271]
 script = ExtResource("2_float")
 
-[node name="AvatarModel" type="Node3D" parent="FloatingAnchor"]
-# Placeholder for the actual GLB model
-# User will import their VRM/GLB here
+[node name="AvatarModel" parent="FloatingAnchor" unique_id=1757680469 instance=ExtResource("3_model")]
+transform = Transform3D(0.15, 0, 0, 0, 0.15, 0, 0, 0, 0.15, 0, 0, 0)
 
-[node name="Camera3D" type="Camera3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 0.984808, 0.173648, 0, -0.173648, 0.984808, 0, 0.5, 2.0)
+[node name="DebugCube" type="CSGBox3D" parent="." unique_id=552293643]
+visible = false
+size = Vector3(0.3, 0.3, 0.3)
+
+[node name="Camera3D" type="Camera3D" parent="." unique_id=1089929254]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, 3.45)
 fov = 45.0
 
-[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
-transform = Transform3D(0.866025, -0.433013, 0.25, 0, 0.5, 0.866025, -0.5, -0.75, 0.433013, 0, 5, 0)
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." parent="." unique_id=357949078]
+transform = Transform3D(0.707, -0.5, 0.5, 0, 0.707, 0.707, -0.707, -0.5, 0.5, 2, 5, 2)
+light_energy = 0.6
+shadow_enabled = true
+
+[node name="OmniLight3D" type="OmniLight3D" parent="." unique_id=2146375191]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 3)
+light_energy = 0.4
+omni_range = 10.0

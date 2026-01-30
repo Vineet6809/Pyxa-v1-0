@@ -5,7 +5,7 @@ extends Node3D
 
 @export_group("Floating")
 @export var hover_speed: float = 2.0
-@export var hover_amplitude: float = 0.5
+@export var hover_amplitude: float = 0.25
 @export var reaction_speed: float = 5.0
 
 @export_group("Kinematics")

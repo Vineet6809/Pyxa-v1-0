@@ -1,0 +1,35 @@
+[gd_scene load_steps=4 format=3 uid="uid://keqing_avatar_scene"]
+
+[ext_resource type="Script" path="res://../godot_scripts/ZMQSubscriber.gd" id="1_zmq"]
+[ext_resource type="Script" path="res://../godot_scripts/FloatingController.gd" id="2_float"]
+[ext_resource type="PackedScene" uid="uid://model_uid_keqing" path="res://models/keqing/scene.gltf" id="3_model"]
+
+[node name="AvatarRoot" type="Node3D"]
+
+[node name="IPC_Manager" type="Node" parent="."]
+script = ExtResource("1_zmq")
+
+[node name="FloatingAnchor" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("2_float")
+
+[node name="AvatarModel" parent="FloatingAnchor" instance=ExtResource("3_model")]
+transform = Transform3D(1.5, 0, 0, 0, 1.5, 0, 0, 0, 1.5, 0, -0.5, 0)
+
+[node name="DebugCube" type="CSGBox3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+size = Vector3(0.3, 0.3, 0.3)
+visible = false
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 5.5)
+fov = 45.0
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.25, 0.433, 0, 0.866, 0.5, -0.5, -0.433, 0.75, 2, 5, 2)
+light_energy = 1.5
+
+[node name="OmniLight3D" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 3)
+light_energy = 3.0
+omni_range = 10.0

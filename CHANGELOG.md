@@ -5,9 +5,28 @@ All notable changes to PyXA will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - 2026-01-29 - Phase 1: Foundation
+## [0.2.0] - 2026-01-30 - Phase 5: Skills & Avatar
 
 ### Added
+- **Godot Project**: Materialized `godot/project.godot` and `godot/main.tscn` for transparent sidecar avatar.
+- **Skill Registry**: `src/pyxa/skills/registry.py` with `@register_skill` decorator for exposing Python functions to LLM.
+- **Tool Use Integration**: 
+    - Dynamic `AVAILABLE_TOOLS` section in system prompt.
+    - `call_tool` action type for invoking registered skills.
+    - `chain` action type for sequencing multiple actions.
+- **Updated Launcher**: `scripts/run_avatar.py` now auto-detects Godot executable.
+
+### Changed
+- **System Prompt**: Refactored to prioritize tool usage over primitive actions.
+- **Agent Loop**: `_decide()` now fetches fresh system prompt with current tool definitions per cycle.
+- **Execution Engine**: Added `execute()` dispatcher for unified action handling.
+
+### Documentation
+- Added `README_PHASE5.md` with Godot setup and Skill system usage guide.
+
+---
+
+## [0.1.0] - 2026-01-29 - Phase 1: Foundation
 - **Core Architecture**: OODA-V (Observe, Orient, Decide, Act, Verify) Loop implemented in `core/agent_loop.py`.
 - **Safety Layer**: Hardware-level kill switch stub and global safety flag in `core/safety.py`.
 - **UI Shell**:
