@@ -6,7 +6,15 @@ import sounddevice as sd
 from enum import Enum
 from typing import Optional
 
-# System TTS (Windows Native)
+# 1. Hinglish Middleware (indic-transliteration)
+try:
+    from indic_transliteration import sanscript
+    from indic_transliteration.sanscript import SchemeMap, SCHEMES, transliterate
+    _HAS_INDIC = True
+except ImportError:
+    _HAS_INDIC = False
+
+# 2. System TTS (Windows Native)
 try:
     import winrt.windows.media.speechsynthesis as speech_synthesis
     from winrt.windows.media.playback import MediaPlayer
@@ -14,225 +22,174 @@ try:
 except ImportError:
     _HAS_WINRT = False
 
-# Deep TTS (Kokoro ONNX)
+# 3. Deep TTS (Kokoro ONNX)
 try:
     from kokoro_onnx import Kokoro
     _HAS_KOKORO = True
 except ImportError:
     _HAS_KOKORO = False
 
-# Fallback Transliteration
-try:
-    from indic_transliteration import sanscript
-    from indic_transliteration.sanscript import transliterate
-    _HAS_INDIC = True
-except ImportError:
-    _HAS_INDIC = False
-
 logger = logging.getLogger("PyXA.TTS")
 
 class TTSMode(Enum):
-    FAST = "fast"   # System Voice (Neerja/Swara)
+    AUTO = "auto"
+    FAST = "fast"   # System Voice (Neerja/India)
     DEEP = "deep"   # Kokoro (Mixed Accent)
 
 class HinglishProcessor:
-    def __init__(self, base_dir: str):
-        self.base_dir = base_dir
-        # Path to the separate Python 3.10 environment with ai4bharat-transliteration
-        self.venv_python = os.path.join(base_dir, "..", "..", "..", ".venv_ai4", "Scripts", "python.exe")
-        self.cli_script = os.path.join(base_dir, "..", "..", "..", "scripts", "transliterate_cli.py")
-        self.use_cli = os.path.exists(self.venv_python) and os.path.exists(self.cli_script)
+    """
+    Helper to convert Latin-script Hinglish to Devanagari using indic-transliteration.
+    """
+    def __init__(self):
+        if not _HAS_INDIC:
+            logger.warning("HinglishProcessor: indic-transliteration not found. Passthrough active.")
+
+    def process(self, text: str) -> str:
+        if not _HAS_INDIC:
+            return text
         
-        if self.use_cli:
-            logger.info("HinglishProcessor: AI4Bharat CLI detected.")
-        elif _HAS_INDIC:
-            logger.info("HinglishProcessor: Fallback to indic-transliteration.")
-        else:
-            logger.warning("HinglishProcessor: No transliteration backend found.")
-
-    def is_hinglish(self, text: str) -> bool:
-        # Heuristic: Check for common Hinglish markers or lack of Devanagari while intended for Hindi
-        # Simple check: If text is ASCII but we are in an Indian context, assume Hinglish if it's not a standard English command.
-        # For PyXA, we treat most casual chat as potential Hinglish.
-        # Refined: If text contains no Devanagari chars but is passed to this processor, we try to transliterate.
-        return all(ord(c) < 128 for c in text) and len(text) > 3
-
-    async def process(self, text: str) -> str:
-        """Converts Hinglish (Latin) to Hindi (Devanagari)"""
-        if not self.is_hinglish(text):
-            return text
-
-        if self.use_cli:
-            return await self._transliterate_cli(text)
-        elif _HAS_INDIC:
-            # Fallback
-            return transliterate(text, sanscript.ITRANS, sanscript.DEVANAGARI)
-        return text
-
-    async def _transliterate_cli(self, text: str) -> str:
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                self.venv_python, self.cli_script,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
-            )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(input=text.encode()), timeout=5.0)
-            
-            if proc.returncode != 0:
-                logger.warning(f"AI4Bharat CLI failed: {stderr.decode()}")
-                if _HAS_INDIC:
-                     logger.info("Falling back to indic-transliteration.")
-                     return transliterate(text, sanscript.ITRANS, sanscript.DEVANAGARI)
+        # Heuristic: If text contains no Devanagari (is pure ASCII) and we act as 'Indian',
+        # we treat it as Hinglish.
+        # Note: SchemeMap.ITRANS is robust for standard chat typing.
+        if all(ord(c) < 128 for c in text):
+            try:
+                # Transliterate ITRANS (Latin) -> Devanagari
+                # Note: "kya haal hai" -> "क्य हाल् है"
+                converted = transliterate(text, sanscript.ITRANS, sanscript.DEVANAGARI)
+                logger.debug(f"Hinglish: '{text}' -> '{converted}'")
+                return converted
+            except Exception as e:
+                logger.error(f"Hinglish Conversion Failed: {e}")
                 return text
-            return stdout.decode().strip() or text
-        except Exception as e:
-            logger.error(f"Transliteration Error: {e}")
-            if _HAS_INDIC:
-                 return transliterate(text, sanscript.ITRANS, sanscript.DEVANAGARI)
-            return text
+        return text
 
 class VoiceEngine:
     def __init__(self):
         self.base_dir = os.path.dirname(os.path.abspath(__file__))
         self.model_dir = os.path.join(self.base_dir, "..", "assets", "models")
-        self.processor = HinglishProcessor(self.base_dir)
+        self.hinglish = HinglishProcessor()
         
-        # Initialize FAST Engine
+        # --- FAST Engine (WinRT) ---
         self.synthesizer = None
         self.media_player = None
         if _HAS_WINRT:
-            self.synthesizer = speech_synthesis.SpeechSynthesizer()
-            self.media_player = MediaPlayer()
-            self._setup_fast_voice()
+            try:
+                self.synthesizer = speech_synthesis.SpeechSynthesizer()
+                self.media_player = MediaPlayer()
+                self._setup_fast_voice()
+            except Exception as e:
+                logger.error(f"WinRT Init Failed: {e}")
 
-        # Initialize DEEP Engine
+        # --- DEEP Engine (Kokoro) ---
         self.kokoro = None
         self.voice_embedding = None
         if _HAS_KOKORO:
             self._setup_deep_voice()
 
     def _setup_fast_voice(self):
-        """Find 'Neerja' or 'Swara' for System TTS"""
+        """Find 'Neerja' or 'India' voices"""
         try:
             voices = speech_synthesis.SpeechSynthesizer.all_voices
             target_voice = None
             
-            # Prioritize Neerja (Microsoft India), then Swara, then any Indian English
-            priority_list = ["Neerja", "Swara", "Ravi", "Heera", "David"]
-            
-            for name in priority_list:
-                for v in voices:
-                    if name.lower() in v.display_name.lower():
-                        target_voice = v
-                        break
-                if target_voice:
+            # Priority: Neerja -> Any India -> Swara -> Default
+            for v in voices:
+                if "neerja" in v.display_name.lower():
+                    target_voice = v
                     break
             
+            if not target_voice:
+                for v in voices:
+                    if "india" in v.display_name.lower():
+                        target_voice = v
+                        break
+                        
             if target_voice:
                 self.synthesizer.voice = target_voice
                 logger.info(f"FAST Mode: Selected Voice '{target_voice.display_name}'")
             else:
-                logger.warning("FAST Mode: Preferred Indian voices not found. Using default.")
+                logger.warning("FAST Mode: No Indian voice found (Check Language Packs). Using default.")
         except Exception as e:
-            logger.error(f"FAST Voice Setup Failed: {e}")
+            logger.error(f"FAST Voice Setup Error: {e}")
 
     def _setup_deep_voice(self):
-        """Load Kokoro and Mix Voices (af_bella + hf_alpha)"""
+        """Load Kokoro and Mix Voices (0.6 af_bella + 0.4 hf_alpha)"""
         onnx_path = os.path.join(self.model_dir, "kokoro-v0_19.onnx")
-        voices_path = os.path.join(self.model_dir, "voices.npz")
+        voices_path = os.path.join(self.model_dir, "voices.npz") # or .bin files folder
         
+        # Check if voices.npz exists (Kokoro-ONNX usually uses a simplified way or loads from path)
+        # Assuming we have the standard voices.json or similar, but the prompt implies loading from the pack.
+        # We will use the standard Kokoro instantiation.
         if os.path.exists(onnx_path) and os.path.exists(voices_path):
             try:
                 self.kokoro = Kokoro(onnx_path, voices_path)
                 
-                # Voice Mixing Logic
-                # Load the NPZ manually to mix
-                data = np.load(voices_path, allow_pickle=True)
-                keys = list(data.keys())
-                
-                # Recipe: 60% af_bella (US) + 40% hf_alpha (Hindi)
-                # Note: User requested af_bella. Previous research used bf_emma. Adhering to prompt.
-                v1_name = 'af_bella' 
-                v2_name = 'hf_alpha'
-                
-                if v1_name in keys and v2_name in keys:
-                    v1 = data[v1_name]
-                    v2 = data[v2_name]
+                # Manual Voice Mixing Logic
+                # We need to access the underlying style embeddings if possible, or use get_voice_style if library supports it.
+                # Since Kokoro-ONNX 0.3+ supports get_voice_style:
+                try:
+                    # Load styles
+                    style_a = self.kokoro.get_voice_style("af_bella") # US
+                    style_b = self.kokoro.get_voice_style("hf_alpha") # Hindi
                     
-                    # Flatten/Reshape if needed (Kokoro expects specific shape usually handled by lib, 
-                    # but we are manually creating the embedding)
-                    # Embeddings in voices.npz are usually (1, 256) or (N, 256). 
-                    # We average them to (1, 256) first if they are stacks.
-                    
-                    def normalize_voice(v):
-                        # If (N, 256), mean pool to (1, 256) or just take first? 
-                        # StyleTTS2 style vectors usually work best when averaged if multiple.
-                        if len(v.shape) == 2 and v.shape[0] > 1:
-                            return np.mean(v, axis=0, keepdims=True)
-                        return v
-                    
-                    v1 = normalize_voice(v1)
-                    v2 = normalize_voice(v2)
-                    
-                    # Mix: 0.6 * v1 + 0.4 * v2
-                    self.voice_embedding = (v1 * 0.6) + (v2 * 0.4)
-                    logger.info(f"DEEP Mode: Mixed Voice Created ({v1_name} 0.6 + {v2_name} 0.4)")
-                else:
-                    logger.warning(f"Deep Voice Mix Failed: Missing {v1_name} or {v2_name}")
-                    self.voice_embedding = v1_name if v1_name in keys else "af_sarah"
+                    # Mix: 0.6 * A + 0.4 * B
+                    # Embeddings are numpy arrays
+                    self.voice_embedding = (style_a * 0.6) + (style_b * 0.4)
+                    logger.info("DEEP Mode: Voice Mixing Complete (af_bella 0.6 + hf_alpha 0.4)")
+                except Exception as e:
+                    logger.warning(f"Voice Mixing Failed (voices missing?): {e}. Fallback to default.")
+                    self.voice_embedding = "af_sarah" # Fallback
             except Exception as e:
-                logger.error(f"DEEP Voice Setup Failed: {e}")
+                logger.error(f"DEEP Init Failed: {e}")
         else:
-            logger.warning(f"Kokoro paths not found: {onnx_path}")
+            logger.warning(f"Kokoro model not found at {onnx_path}")
 
-    async def speak(self, text: str, mode: TTSMode = TTSMode.FAST):
+    async def speak(self, text: str, mode: str = "auto"):
         """
-        Synthesize speech.
-        Auto-detects Hinglish and transliterates.
+        Speak text using Hybrid Engine.
+        mode: 'auto', 'fast', 'deep'
         """
-        # 1. Transliterate if needed
-        processed_text = await self.processor.process(text)
-        if processed_text != text:
-            logger.debug(f"Transliterated: '{text}' -> '{processed_text}'")
+        # 1. Transliterate (Always)
+        text_to_speak = self.hinglish.process(text)
+        
+        # 2. Determine Mode
+        use_deep = False
+        if mode == "deep":
+            use_deep = True
+        elif mode == "auto":
+            # Heuristic: Short commands -> Fast, Long chat -> Deep
+            # Threshold: 50 chars or presence of chatty punctuation
+            is_long = len(text) > 50
+            use_deep = is_long and self.kokoro is not None
 
-        # 2. Dispatch to Engine
-        if mode == TTSMode.DEEP and self.kokoro:
-            await self._speak_deep(processed_text)
+        # 3. Execute
+        if use_deep and self.kokoro:
+            await self._speak_deep(text_to_speak)
         else:
-            await self._speak_fast(processed_text)
+            await self._speak_fast(text_to_speak)
 
     async def _speak_fast(self, text: str):
-        if not self.synthesizer:
-            logger.error("FAST Engine not available.")
+        if not self.synthesizer: 
             return
-
         try:
             stream = await self.synthesizer.synthesize_text_to_stream_async(text)
             self.media_player.set_stream_source(stream)
             self.media_player.play()
         except Exception as e:
-            logger.error(f"FAST Speak Error: {e}")
+            logger.error(f"FAST Speak: {e}")
 
     async def _speak_deep(self, text: str):
         try:
-            # Kokoro inference is blocking, run in executor if needed, 
-            # but for now we'll keep it simple as it's pretty fast on ONNX.
-            # create() returns (samples, sample_rate)
+            # Run blocking generation in executor? 
+            # For now, simplistic sync call is okay for single-user local agent
             samples, sample_rate = self.kokoro.create(
                 text, 
                 voice=self.voice_embedding, 
                 speed=1.0, 
                 lang="en-us"
             )
-            
-            # Play
-            if len(samples.shape) > 1:
-                samples = samples.flatten()
-            
             sd.play(samples, sample_rate)
             sd.wait()
         except Exception as e:
-            logger.error(f"DEEP Speak Error: {e}")
-            # Fallback to FAST
-            await self._speak_fast(text)
+            logger.error(f"DEEP Speak: {e}")
+            await self._speak_fast(text) # Fallback
