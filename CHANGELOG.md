@@ -47,7 +47,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **PyWinRT Compatibility**: Updated `SoftwareBitmap` and `CryptographicBuffer` calls to match PyWinRT 3.x API (removed invalid parameters).
 - **Stability**: Resolved `mss` thread-safety crashes and `agent_loop` circular imports.
 - **Dependencies**: Added missing `winrt-Windows.Foundation.Collections`.
-### Added - Cognition & Action Layers (Phase 3 & 4)
+## Phase 4: The Soul (Voice & Avatar)
+- **Feat**: Implemented `HearingSystem` (RealtimeSTT + Wake Word "Jarvis").
+- **Feat**: Implemented `VoiceEngine` (Hybrid TTS: System Fast / Kokoro Deep).
+- **Feat**: Implemented `AvatarKinematics` (Godot script `FloatingController.gd`).
+- **Core**: Integrated Voice Stack into `AgentLoop` (OODA-V).
+- **Test**: Added `tests/test_voice_stack.py` for mocking hardware.
+
+## Phase 3: Cognition (Local Brain)
 - **Local Brain**: Integrated `llama-cpp-python` with `LlmEngine` (wraps Qwen 2.5 3B GGUF).
 - **Action Primitives**: Implemented `ExecutionEngine` using `pyautogui` (click, type, scroll) wrapped in strict safety checks.
 - **OODA-V Integration**:

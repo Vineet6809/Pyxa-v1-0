@@ -100,6 +100,7 @@ class LoopContext:
     # ORIENT phase outputs  
     semantic_context: Optional[str] = None  # Processed context for LLM
     active_window: Optional[str] = None
+    voice_command: Optional[str] = None  # Phase 4: Voice Input
     
     # DECIDE phase outputs
     planned_action: Optional[ActionPrimitive] = None
@@ -155,6 +156,20 @@ class AgentLoop(QThread):
         self._llm_engine = LlmEngine()
         self._execution_engine = ExecutionEngine()
         self._user_goal = "Observe and wait for instructions."  # Default goal
+        
+        # Phase 4: Voice Stack
+        # Lazy load to prevent UI blocking on startup if models are heavy?
+        # For now, init directly as requested.
+        try:
+            from pyxa.voice import HearingSystem, VoiceEngine
+            self.hearing_system = HearingSystem()
+            self.voice_engine = VoiceEngine()
+            self._voice_enabled = True
+        except Exception as e:
+            print(f"[AGENT] Voice Stack Init Failed: {e}")
+            self.hearing_system = None
+            self.voice_engine = None
+            self._voice_enabled = False
     
     def set_ipc_callback(self, callback: Callable[[str, Dict], None]) -> None:
         self._ipc_callback = callback
@@ -276,14 +291,36 @@ class AgentLoop(QThread):
             traceback.print_exc()
             self.error_occurred.emit(error_msg)
         
+            self.error_occurred.emit(error_msg)
+        
         finally:
+            if self._voice_enabled and self.hearing_system:
+                self.hearing_system.stop()
             self._notify_phase(AgentPhase.IDLE)
             print(f"[AGENT] Agent loop stopped after {self._context.cycle_count} cycles")
-    
+
+    # --- Phase Logic ---
+
     def _observe(self) -> None:
-        """OBSERVE: Capture screen and run Fast OCR."""
-        print("[AGENT] 👁️ OBSERVE: Capturing screen state...")
+        """OBSERVE: Capture screen and check ears."""
+        print("[AGENT] 👁️ OBSERVE: Capturing screen and listening...")
+
+        # 1. Check Voice Input (The Ears)
+        if self._voice_enabled and self.hearing_system:
+            voice_text = self.hearing_system.text()
+            if voice_text:
+                print(f"[AGENT] 👂 HEARD: '{voice_text}'")
+                self._context.voice_command = voice_text
+                # If we hear something, we might want to override user_goal or set a flag
+                # For now, just store it for Orient.
+            else:
+                self._context.voice_command = None
         
+        # 2. Start Hearing if not running (Idempotent)
+        # Note: We start it once at loop start usually, but let's ensure it's active
+        if self._voice_enabled and self.hearing_system and not self.hearing_system.running:
+             self.hearing_system.start(callback=None) # We use polling, so no callback needed for logic
+
         try:
             # Execute async vision capture synchronously
             vision_result = self._run_async(
@@ -345,7 +382,7 @@ class AgentLoop(QThread):
             height=self._context.observation.get("height", 1080) if self._context.observation else 1080,
             ocr_text=ocr_text[:2000] if ocr_text else "No text detected.",
             ui_elements=elements_str,
-            user_goal=self._user_goal,
+            user_goal=self._context.voice_command if self._context.voice_command else self._user_goal,
             previous_result="First cycle" if self._context.cycle_count == 1 else (
                 "Success" if self._context.verification_passed else "FAILED - Screen unchanged"
             )

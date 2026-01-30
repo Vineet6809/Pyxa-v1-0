@@ -38,6 +38,7 @@ class HearingSystem: # Renamed from HearingEngine per prompt
         self.wake_words = wake_words
         self.on_command_callback: Optional[Callable[[str], None]] = None
         self.is_listening_active = False # State flag for Wake Word vs Active Listening
+        self._command_queue = [] # Buffer for polling interface
 
         # 1. Device Discovery
         self.device_index = self._get_device_index(use_mic)
@@ -172,6 +173,19 @@ class HearingSystem: # Renamed from HearingEngine per prompt
         # has already validated the input context, OR we are in continuous mode.
         if self.on_command_callback:
             self.on_command_callback(text)
+        
+        # Store for polling (Agent Loop integration)
+        self._command_queue.append(text)
+
+    def text(self) -> Optional[str]:
+        """
+        Polls for the latest command.
+        Returns the command string if available, else None.
+        Internal queue is cleared on read (consumes command).
+        """
+        if self._command_queue:
+            return self._command_queue.pop(0) # FIFO
+        return None
 
     # --- Callbacks ---
     def _on_wakeword_detected(self):
