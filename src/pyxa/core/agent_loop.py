@@ -40,7 +40,7 @@ from PyQt6.QtCore import QThread, pyqtSignal, QMutex, QMutexLocker
 from pyxa.core.safety import safety_layer, is_kill_switch_engaged
 from pyxa.core.execution import ExecutionEngine
 from pyxa.vision import vision_engine, VisionMode
-from pyxa.brain.llm import LlmEngine
+from pyxa.brain.router import BrainRouter
 from pyxa.brain.prompts import SYSTEM_PROMPT, USER_PROMPT_TEMPLATE, DIAGNOSIS_PROMPT
 from pyxa.ipc.godot_bridge import godot_bridge, AgentState
 
@@ -167,7 +167,7 @@ class AgentLoop(QThread):
         self.ui_input_queue = queue.Queue()
         
         # Core subsystems
-        self._llm_engine = LlmEngine()
+        self._llm_engine = BrainRouter()
         self._execution_engine = ExecutionEngine()
         self._user_goal = "Observe and wait for instructions."  # Default goal
         
