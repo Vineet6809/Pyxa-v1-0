@@ -49,6 +49,7 @@ import pyxa.skills.launcher
 import pyxa.skills.filesystem
 import pyxa.skills.web
 import pyxa.skills.windows_control
+import pyxa.skills.app_workflows
 
 # pHash for verification
 try:
