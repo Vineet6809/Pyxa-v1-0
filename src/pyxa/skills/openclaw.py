@@ -37,6 +37,7 @@ from typing import Dict, Any, Callable, List, Optional
 from dataclasses import dataclass, field
 
 from pyxa.skills.registry import SkillRegistry, _REGISTRY, Skill
+from pyxa.security.scanner import SecurityScanner, RiskLevel
 
 logger = logging.getLogger("PyXA.OpenClaw")
 
@@ -77,6 +78,8 @@ class LoadedSkill:
     module_name: str
     manifest: Dict[str, Any]
     actions: List[str] = field(default_factory=list)
+    risk_level: str = "LOW"
+    flags: List[str] = field(default_factory=list)
     error: Optional[str] = None
 
 
@@ -90,6 +93,7 @@ class SkillLoader:
     
     def __init__(self):
         self._loaded_skills: Dict[str, LoadedSkill] = {}
+        self._scanner = SecurityScanner()
     
     def load_skills(self, directory: str | Path) -> List[LoadedSkill]:
         """
@@ -131,7 +135,21 @@ class SkillLoader:
         result = LoadedSkill(module_name=module_name, manifest={})
         
         try:
-            # Dynamic import using importlib
+             # 1. Static Security Scan
+            scan_result = self._scanner.scan_file(str(path))
+            result.risk_level = scan_result.risk_level.value
+            result.flags = scan_result.flags
+            
+            if scan_result.risk_level == RiskLevel.HIGH:
+                msg = f"Security Block (High Risk): {scan_result.flags}"
+                logger.error(f"[OpenClaw] ⛔ {module_name}: {msg}")
+                result.error = msg
+                return result
+                
+            if scan_result.risk_level == RiskLevel.MEDIUM:
+                logger.warning(f"[OpenClaw] ⚠ {module_name} is Medium Risk: {scan_result.flags}")
+
+            # 2. Dynamic import using importlib
             spec = importlib.util.spec_from_file_location(
                 f"openclaw.{module_name}", 
                 path
@@ -145,7 +163,7 @@ class SkillLoader:
             # Execute the module (this runs decorators)
             spec.loader.exec_module(module)
             
-            # Validate __manifest__
+            # 3. Validate __manifest__
             if not hasattr(module, "__manifest__"):
                 raise ValueError("Missing __manifest__ dictionary")
             
@@ -159,7 +177,7 @@ class SkillLoader:
             result.manifest = manifest
             logger.info(f"[OpenClaw] Loaded manifest: {manifest.get('name')}")
             
-            # Find and register @openclaw_action decorated functions
+            # 4. Find and register @openclaw_action decorated functions
             for attr_name in dir(module):
                 obj = getattr(module, attr_name)
                 if callable(obj) and hasattr(obj, "_openclaw_meta"):
