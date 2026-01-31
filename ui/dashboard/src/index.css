@@ -1,0 +1,291 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   PyXA Mission Control - Celestial Glassmorphism Theme
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --celestial-primary: #2c435d;
+  --celestial-glass: #2c435d80;
+  --celestial-border: #4a6480;
+  --neon-accent: #22d3ee;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  background: transparent;
+  color: var(--text-primary);
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+.mission-control {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding: 16px;
+  gap: 16px;
+}
+
+/* Glass Effect Base */
+.glass-panel {
+  background: var(--celestial-glass);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--celestial-border);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.glass-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 20px;
+  background: var(--celestial-glass);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--celestial-border);
+  border-radius: 12px;
+  /* Draggable region for Tauri */
+  -webkit-app-region: drag;
+}
+
+.title {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--neon-accent);
+  text-shadow: 0 0 10px rgba(34, 211, 238, 0.3);
+}
+
+.status-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  -webkit-app-region: no-drag;
+}
+
+.status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  animation: pulse 2s infinite;
+}
+
+.status-dot.thinking,
+.status-dot.deciding {
+  background: var(--warning);
+}
+
+.status-dot.acting {
+  background: var(--success);
+}
+
+.status-dot.halted,
+.status-dot.offline {
+  background: var(--danger);
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+/* Dashboard Layout */
+.dashboard {
+  display: flex;
+  flex: 1;
+  gap: 16px;
+  overflow: hidden;
+}
+
+/* StatusHub */
+.status-hub {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.status-hub h2 {
+  font-size: 0.875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-secondary);
+  margin-bottom: 12px;
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  flex: 1;
+}
+
+.metric-card {
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.metric-label {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+
+.metric-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--neon-accent);
+}
+
+.metric-value.small {
+  font-size: 0.875rem;
+  word-break: break-all;
+}
+
+.metric-value.state {
+  text-transform: uppercase;
+}
+
+.progress-bar {
+  height: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+  margin-top: 4px;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--neon-accent);
+  border-radius: 2px;
+  transition: width 0.3s ease;
+}
+
+/* CommandDeck */
+.command-deck {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.command-deck h2 {
+  font-size: 0.875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-secondary);
+  margin-bottom: 12px;
+}
+
+.history {
+  flex: 1;
+  overflow-y: auto;
+  margin-bottom: 12px;
+  font-family: 'Consolas', monospace;
+  font-size: 0.875rem;
+}
+
+.history-item {
+  padding: 4px 0;
+  color: var(--text-secondary);
+}
+
+.history-item .prompt {
+  color: var(--neon-accent);
+}
+
+.input-form {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.command-input {
+  flex: 1;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--celestial-border);
+  border-radius: 8px;
+  padding: 10px 14px;
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.command-input:focus {
+  border-color: var(--neon-accent);
+}
+
+.command-input::placeholder {
+  color: var(--text-secondary);
+}
+
+.send-btn {
+  background: var(--neon-accent);
+  color: var(--celestial-primary);
+  border: none;
+  border-radius: 8px;
+  padding: 10px 20px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.1s, background 0.2s;
+}
+
+.send-btn:hover {
+  background: #06b6d4;
+}
+
+.send-btn:active {
+  transform: scale(0.98);
+}
+
+.quick-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.action-btn {
+  flex: 1;
+  padding: 8px;
+  border: 1px solid var(--celestial-border);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.2);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 0.75rem;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.action-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.action-btn.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.action-btn.danger:hover {
+  background: rgba(239, 68, 68, 0.2);
+}
+
+.action-btn.success {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.action-btn.success:hover {
+  background: rgba(16, 185, 129, 0.2);
+}
