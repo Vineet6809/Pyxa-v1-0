@@ -46,6 +46,7 @@ def get_pwa_command(app_name: str) -> Optional[str]:
     # Common PWA locations
     search_paths = [
         base_menu / "Chrome Apps",
+        base_menu / "Brave Apps",
         base_menu / "Apps",  # Often Edge apps end up here or root
         base_menu  # Sometimes directly in Programs
     ]

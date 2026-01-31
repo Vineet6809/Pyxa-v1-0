@@ -9,6 +9,16 @@ All notable changes to the PyXA project will be documented in this file.
 - **Daemon Skills**: `app_workflows.py` for YouTube PWA injection and WhatsApp Vision Flow.
 - **Orchestration**: `run_all.py` to launch Server, UI, and Avatar simultaneously.
 
+## [0.3.1] - 2026-01-31 (Daemon Skills)
+### Added
+- **PWA Scanner**: `src/pyxa/utils/pwa_scanner.py` for Zero-Click launching (Chrome/Edge/Brave).
+- **Zero-Click YouTube**: `watch_youtube` now uses `yt_dlp` + PWA injection (no browser tabs).
+- **Vision Flow WhatsApp**: `send_whatsapp` implements strict Visual Search -> Click -> Type flow.
+- **Testing**: `tests/test_daemon.py` with full mocks.
+
+### Changed
+- **Dependency**: Added `pywin32` for Shortcut analysis.
+
 ### Changed
 - **Architecture**: Split Monolith (PyQt) into Distributed System (FastAPI + React).
 - **Agent Loop**: Exposed `get_state()` and `submit_input()` for API access.
