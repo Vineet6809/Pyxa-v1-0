@@ -16,6 +16,17 @@ All notable changes to the PyXA project will be documented in this file.
 - **Vision Flow WhatsApp**: `send_whatsapp` implements strict Visual Search -> Click -> Type flow.
 - **Testing**: `tests/test_daemon.py` with full mocks.
 
+## [0.4.0] - 2026-01-31 (Hybrid Intelligence)
+### Added
+- **BrainRouter**: `src/pyxa/brain/router.py` implementing adaptive routing.
+    - **Adaptive Mode**: Tries Local first; falls back to Cloud on failure.
+    - **Validation**: Checks for valid JSON and existing actions.
+- **Routing Logic**: Updated `agent_loop.py` to use `BrainRouter` (Zero-Trust).
+- **Testing**: `tests/test_hybrid_brain.py` for routing logic verification.
+
+### Changed
+- **Architecture**: `HybridBrain` replaced by `BrainRouter` (circular dependency fix).
+
 ### Changed
 - **Dependency**: Added `pywin32` for Shortcut analysis.
 
