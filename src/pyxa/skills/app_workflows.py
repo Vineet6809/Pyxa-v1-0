@@ -145,58 +145,48 @@ def skill_watch_youtube(query: str) -> Dict[str, Any]:
     """
     Search YouTube and launch the video in App Mode.
     
-    1. Uses yt-dlp to find the first video URL.
-    2. Finds YouTube PWA (Chrome/Edge app).
-    3. Launches directly: msedge_proxy.exe --app-id=... "{url}"
+    1. Uses yt-dlp (library) to find the first video URL.
+    2. Finds YouTube PWA (Chrome/Edge app) via pwa_scanner.
+    3. Launches directly: pwa_cmd "{url}"
     """
     print(f"[DAEMON] Searching YouTube for: {query}")
     
-    # 1. Get URL via yt-dlp
+    url = ""
     try:
-        cmd = [
-            "yt-dlp", 
-            "--print", "webpage_url", 
-            "--default-search", "ytsearch1", 
-            "--no-playlist", 
-            query
-        ]
-        # Run yt-dlp (requires it to be in PATH or installed via pip)
-        # We assume 'yt-dlp' command works.
-        result = subprocess.run(
-            cmd, 
-            capture_output=True, 
-            text=True, 
-            encoding='utf-8',
-            errors='ignore',
-            creationflags=subprocess.CREATE_NO_WINDOW
-        )
+        import yt_dlp
         
-        if result.returncode != 0 or not result.stdout.strip():
-            return {"success": False, "error": f"yt-dlp failed: {result.stderr}"}
+        ydl_opts = {
+            'quiet': True,
+            'default_search': 'ytsearch1',
+            'noplaylist': True,
+        }
+        
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(query, download=False)
             
-        url = result.stdout.strip()
+            if 'entries' in info:
+                url = info['entries'][0]['webpage_url']
+            else:
+                url = info['webpage_url']
+                
         print(f"[DAEMON] Found URL: {url}")
         
-    except FileNotFoundError:
-        return {"success": False, "error": "yt-dlp not found. Please install it."}
+    except ImportError:
+        return {"success": False, "error": "yt_dlp library not found."}
+    except Exception as e:
+        return {"success": False, "error": f"yt-dlp search failed: {e}"}
 
-    # 2. Find PWA
-    pwa_info = _find_pwa_executable("YouTube")
+    # 2. Find PWA Command
+    from pyxa.utils.pwa_scanner import get_pwa_command
+    pwa_cmd = get_pwa_command("YouTube")
     
     # 3. Launch
-    if pwa_info:
-        exe, args = pwa_info
-        print(f"[DAEMON] Launching via PWA: {exe} {args}")
-        # Append URL to existing args (which usually contain --app-id=...)
-        # Note: For strict PWA launch of a *specific* URL, browsers usually support:
-        # --app-id=... --app-url=... OR just appending the URL if it's a general browser instance.
-        # But for "Installed PWA", we often just run the AppID. 
-        # To open a specific URL in that PWA window, we can try passing the URL.
-        # Chrome/Edge PWA shortcuts: "msedge_proxy.exe" --profile-directory=... --app-id=...
-        # Appending the URL at the end usually opens it in that PWA context or a new tab.
-        
-        full_args = f'{args} "{url}"'
-        subprocess.Popen(f'"{exe}" {full_args}', shell=True)
+    if pwa_cmd:
+        print(f"[DAEMON] Launching via PWA: {pwa_cmd}")
+        # PWA command already contains quotes for executable and --app-id
+        # We append the URL.
+        full_cmd = f'{pwa_cmd} "{url}"'
+        subprocess.Popen(full_cmd, shell=True)
         return {"success": True, "method": "pwa", "url": url}
     else:
         # Fallback to default browser
