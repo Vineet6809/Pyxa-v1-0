@@ -41,6 +41,9 @@ pandas = "^2.0.0"                   # Phase 6: Data Processing
 uiautomation = "^2.0.0"             # Phase 6: Windows UI Automation
 duckduckgo-search = "^6.0.0"        # Phase 6: Web Grounding
 textblob = "^0.17.1"                # Phase 7: Sentiment Analysis
+fastapi = "^0.109.0"                # Phase 9: Headless Brain
+uvicorn = "^0.27.0"                 # Phase 9: ASGI Server
+yt-dlp = "^2023.11.16"              # Phase 9: PWA Injection
 
 
 [tool.poetry.group.dev.dependencies]

@@ -618,7 +618,7 @@ class PyXAMainWindow(QWidget):
         if self._agent_running:
             # Stop the agent
             if hasattr(self, 'agent') and self.agent:
-                self.agent.halt()
+                self.agent.request_stop()
             self._agent_running = False
             self.append_message("System", "Agent stopped.")
         else:

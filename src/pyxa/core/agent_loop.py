@@ -208,7 +208,33 @@ class AgentLoop(QThread):
     def _is_paused(self) -> bool:
         with QMutexLocker(self._mutex):
             return self._paused
+
+    def get_state(self) -> Dict[str, Any]:
+        """
+        Get the current public state of the agent.
+        
+        Returns:
+            Dictionary containing phase, active task, and stats.
+        """
+        with QMutexLocker(self._mutex):
+            return {
+                "state": self._context.current_phase.value,
+                "cycle": self._context.cycle_count,
+                "paused": self._paused,
+                "active_window": self._context.active_window or "Unknown",
+                "last_confidence": self._context.llm_confidence
+            }
     
+    def submit_input(self, text: str) -> None:
+        """
+        Thread-safe method to submit user input from API/UI.
+        """
+        with QMutexLocker(self._mutex):
+            # For now, we inject this into the context's voice_command slot
+            # In a full implementation, this should be a queue
+            self._context.voice_command = text
+            print(f"[AGENT] Input received via API: {text}")
+
     def _notify_phase(self, phase: AgentPhase) -> None:
         self._context.current_phase = phase
         self.phase_changed.emit(phase.value)
