@@ -69,3 +69,13 @@ scripts/transliterate_cli.py
 scripts/test_*.py
 scripts/probe_*.py
 research/img/
+
+# Web / Tauri
+node_modules/
+ui/dashboard/dist/
+ui/dashboard/src-tauri/target/
+
+# Data
+data/*.json
+data/*.db
+!data/.gitkeep
