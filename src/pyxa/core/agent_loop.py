@@ -510,6 +510,22 @@ class AgentLoop(QThread):
             memory_context = "\n".join(memory_list)
         else:
             memory_context = "No relevant past memories found."
+            
+        # Fetch Knowledge Context (Phase 15 - RAG)
+        from pyxa.memory.vector_store import knowledge_store
+        knowledge_results = knowledge_store.query_knowledge(memory_query, k=3)
+        
+        knowledge_context = ""
+        if knowledge_results:
+            k_list = []
+            for k in knowledge_results: # type: ignore
+                # Truncate chunk text to avoid overflow
+                text = k['chunk_text'][:300].replace('\n', ' ')
+                k_list.append(f"- [FILE: {k['filename']}] {text}...")
+            knowledge_context = "\n".join(k_list)
+            print(f"[AGENT]    📚 KNOWLEDGE: Found {len(knowledge_results)} relevant chunks")
+        else:
+            knowledge_context = "No relevant documents found in knowledge base."
 
         self._context.semantic_context = USER_PROMPT_TEMPLATE.format(
             active_window=self._context.active_window,
@@ -517,6 +533,7 @@ class AgentLoop(QThread):
             height=self._context.observation.get("height", 1080) if self._context.observation else 1080,
             ocr_text=ocr_text[:2000] if ocr_text else "No text detected.",
             ui_elements=elements_str,
+            knowledge_context=knowledge_context,
             memory_context=memory_context,
             user_goal=self._context.voice_command if self._context.voice_command else self._user_goal,
             previous_result="First cycle" if self._context.cycle_count == 1 else (

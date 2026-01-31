@@ -166,6 +166,9 @@ Screen Size: {width}x{height}
 ## UI Elements (Bounding Boxes)
 {ui_elements}
 
+## Knowledge Context (RAG)
+{knowledge_context}
+
 ## Memory Context (Relevant Past)
 {memory_context}
 
