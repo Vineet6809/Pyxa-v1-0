@@ -14,6 +14,7 @@ from PyQt6.QtCore import QCoreApplication
 
 from pyxa.core.agent_loop import AgentLoop
 from pyxa.core.config import ConfigManager
+from pyxa.knowledge.watcher import librarian
 
 # ═══════════════════════════════════════════════════════════════════════════
 # GLOBAL STATE
@@ -71,10 +72,15 @@ async def lifespan(app: FastAPI):
     # Wait for agent to initialize
     await asyncio.sleep(2)
     
+    # Start Knowledge Watcher
+    librarian.start()
+    
     yield
     
     # Shutdown
     print("[SERVER] Shutting down...")
+    librarian.stop()
+    
     if app_state["agent"]:
         app_state["agent"].request_stop()
     if app_state["qapp"]:
@@ -239,6 +245,23 @@ async def get_history(limit: int = 10):
     # Placeholder for LanceDB integration
     # functionality to retrieve from memory module.
     return {"history": [], "note": "LanceDB integration pending"}
+
+# ═══════════════════════════════════════════════════════════════════════════
+# KNOWLEDGE ENDPOINTS
+# ═══════════════════════════════════════════════════════════════════════════
+
+class FolderRequest(BaseModel):
+    path: str
+
+@app.post("/knowledge/folders")
+async def add_folder(request: FolderRequest):
+    """Add a folder to the Librarian's watch list."""
+    path = request.path
+    if not Path(path).exists():
+        raise HTTPException(status_code=404, detail="Path not found")
+        
+    librarian.add_path(path)
+    return {"status": "success", "message": f"Now monitoring: {path}"}
 
 if __name__ == "__main__":
     import uvicorn
