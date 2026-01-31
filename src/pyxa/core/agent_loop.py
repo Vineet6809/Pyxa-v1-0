@@ -616,10 +616,40 @@ class AgentLoop(QThread):
                 self._context.action_executed = True
                 
             elif action_type == "call_tool":
-                # Dynamic Tool Execution
+                # Dynamic Tool Execution with Permission Check
                 from pyxa.skills.registry import SkillRegistry
+                from pyxa.security.permissions import permission_manager
+                
                 tool_name = params.get("tool_name")
                 tool_args = params.get("args", {})
+                
+                # Check if this is a community skill that needs approval
+                skill = SkillRegistry.get_skill(tool_name)
+                is_community = skill and skill.description.startswith("[COMMUNITY]")
+                
+                if is_community and not permission_manager.is_granted(tool_name):
+                    status = permission_manager.check(tool_name)
+                    if status == "DENIED":
+                        print(f"[AGENT]    ⛔ PERMISSION DENIED: {tool_name}")
+                        self._context.action_executed = False
+                        return
+                        
+                    # Request approval and wait
+                    print(f"[AGENT]    🔐 PENDING APPROVAL: {tool_name}")
+                    self.ui_log_signal.emit("Security", f"Approval required: {tool_name}")
+                    approval_event = permission_manager.request_approval(
+                        tool_name,
+                        risk_level="MEDIUM",
+                        flags=["Community Skill"]
+                    )
+                    
+                    # Wait for approval (blocks until user responds via API)
+                    approval_event.wait(timeout=300)  # 5 minute timeout
+                    
+                    if not permission_manager.is_granted(tool_name):
+                        print(f"[AGENT]    ⛔ APPROVAL DENIED/TIMEOUT: {tool_name}")
+                        self._context.action_executed = False
+                        return
                 
                 print(f"[AGENT]    🛠️ EXECUTING SKILL: {tool_name}")
                 self.ui_log_signal.emit("System", f"Executing: {tool_name}")

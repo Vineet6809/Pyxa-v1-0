@@ -1,7 +1,7 @@
 import asyncio
 import threading
 import sys
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Literal
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 
@@ -200,6 +200,38 @@ async def get_stats():
     if not agent:
         return {"error": "Agent offline"}
     return agent.get_metrics()
+
+# ═══════════════════════════════════════════════════════════════════════════
+# PERMISSION ENDPOINTS
+# ═══════════════════════════════════════════════════════════════════════════
+
+class ApprovalRequest(BaseModel):
+    skill_name: str
+    decision: Literal["grant", "deny"]
+
+@app.get("/control/pending")
+async def get_pending_approvals():
+    """Get list of skills awaiting approval."""
+    from pyxa.security.permissions import permission_manager
+    return {"pending": permission_manager.get_pending()}
+
+@app.post("/control/approve")
+async def approve_skill(req: ApprovalRequest):
+    """Grant or deny permission for a skill."""
+    from pyxa.security.permissions import permission_manager
+    
+    if req.decision == "grant":
+        permission_manager.grant(req.skill_name)
+        return {"status": "granted", "skill": req.skill_name}
+    else:
+        permission_manager.deny(req.skill_name)
+        return {"status": "denied", "skill": req.skill_name}
+
+@app.get("/control/permissions")
+async def get_all_permissions():
+    """Get all permission records."""
+    from pyxa.security.permissions import permission_manager
+    return permission_manager.get_all()
 
 @app.get("/history")
 async def get_history(limit: int = 10):
