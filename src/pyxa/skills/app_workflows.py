@@ -151,49 +151,121 @@ def skill_watch_youtube(query: str) -> Dict[str, Any]:
     """
     print(f"[DAEMON] Searching YouTube for: {query}")
     
+    # Query Cleaning
+    clean_query = query.lower().replace("play", "").replace("watch", "").replace("on youtube", "").strip()
     url = ""
-    try:
-        import yt_dlp
+    
+    # 1. Direct URL
+    if "youtube.com" in query or "youtu.be" in query:
+        url = query
+    elif "http" in query:
+        url = query
         
-        ydl_opts = {
-            'quiet': True,
-            'default_search': 'ytsearch1',
-            'noplaylist': True,
-        }
-        
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(query, download=False)
-            
-            if 'entries' in info:
-                url = info['entries'][0]['webpage_url']
-            else:
-                url = info['webpage_url']
-                
-        print(f"[DAEMON] Found URL: {url}")
-        
-    except ImportError:
-        return {"success": False, "error": "yt_dlp library not found."}
-    except Exception as e:
-        return {"success": False, "error": f"yt-dlp search failed: {e}"}
+    # 2. Web Search Strategy (for "Trending", "Latest", or Complex Context)
+    # User requested websearch for things yt-dlp can't do (trending/latest).
+    if not url and any(k in clean_query for k in ["trending", "latest", "new", "news", "viral"]):
+        print(f"[DAEMON] Query '{clean_query}' detected as dynamic. Using Web Search...")
+        try:
+            from duckduckgo_search import DDGS
+            # Search for a YouTube video specifically
+            results = DDGS().text(f"site:youtube.com/watch {clean_query}", max_results=1)
+            if results:
+                url = results[0]['href']
+                print(f"[DAEMON] Resolved via Web Search: {url}")
+        except Exception as e:
+            print(f"[DAEMON] Web Search failed: {e}")
 
-    # 2. Find PWA Command
+    # 3. yt-dlp Strategy (Standard Lookup - Robust for specific songs)
+    if not url:
+        try:
+            import yt_dlp
+            print(f"[DAEMON] Resolving '{clean_query}' via yt-dlp...")
+            ydl_opts = {
+                'quiet': True,
+                'default_search': 'ytsearch1',
+                'noplaylist': True,
+                'flat_playlist': True, # Optimization: Only fetch metadata, don't follow
+                'socket_timeout': 5,
+            }
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(clean_query, download=False)
+                if 'entries' in info and info['entries']:
+                    vid_id = info['entries'][0]['id']
+                    url = f"https://www.youtube.com/watch?v={vid_id}"
+                    print(f"[DAEMON] Resolved via yt-dlp: {url}")
+                elif 'webpage_url' in info:
+                    url = info['webpage_url']
+        except Exception as e:
+            print(f"[DAEMON] yt-dlp resolution failed: {e}")
+
+    # 4. Fallback: Web Search (if yt-dlp failed)
+    if not url:
+        try:
+            from duckduckgo_search import DDGS
+            print(f"[DAEMON] Fallback to Web Search for '{clean_query}'...")
+            results = DDGS().text(f"site:youtube.com/watch {clean_query}", max_results=1)
+            if results:
+                url = results[0]['href']
+        except Exception:
+            pass
+
+    # 5. Final Fallback: Search Results Page
+    if not url:
+        print("[DAEMON] All resolves failed. Opening Search Results.")
+        url = f"https://www.youtube.com/results?search_query={clean_query}"
+        
+    print(f"[DAEMON] Opening YouTube: {url}")
+
+
+
+    # 2. Launch Strategy (Force App Window)
+    # User specifically wants "Native App" / PWA Window.
+    # checking os.startfile opened a tab. chrome_proxy.exe ignored the URL.
+    # Solution: Find the main browser exe and use --app="{url}"
+    
     from pyxa.utils.pwa_scanner import get_pwa_command
     pwa_cmd = get_pwa_command("YouTube")
     
-    # 3. Launch
+    launched = False
     if pwa_cmd:
-        print(f"[DAEMON] Launching via PWA: {pwa_cmd}")
-        # PWA command already contains quotes for executable and --app-id
-        # We append the URL.
-        full_cmd = f'{pwa_cmd} "{url}"'
-        subprocess.Popen(full_cmd, shell=True)
-        return {"success": True, "method": "pwa", "url": url}
-    else:
-        # Fallback to default browser
-        print("[DAEMON] YouTube PWA not found. Opening in default browser.")
-        import webbrowser
-        webbrowser.open(url)
-        return {"success": True, "method": "browser_fallback", "url": url}
+        try:
+            # pwa_cmd is like: "C:\Path\chrome_proxy.exe" --profile... --app-id=...
+            # We want to extract the path to find the real exe (brave.exe/chrome.exe)
+            import shlex
+            # Split properly handling quotes
+            parts = shlex.split(pwa_cmd)
+            exe_path = Path(parts[0])
+            exe_dir = exe_path.parent
+            
+            # Find main browser binary
+            browser_exe = None
+            for candidate in ["brave.exe", "chrome.exe", "msedge.exe"]:
+                if (exe_dir / candidate).exists():
+                    browser_exe = exe_dir / candidate
+                    break
+            
+            if browser_exe:
+                # Keep profile args if present (usually parts[1:])
+                # Filter out --app-id, keep profile info
+                args = [a for a in parts[1:] if "--app-id" not in a]
+                
+                # Construct command: browser.exe --app=URL [other_args]
+                cmd = [str(browser_exe)] + args + [f'--app={url}']
+                print(f"[DAEMON] Launching App Mode: {cmd}")
+                subprocess.Popen(cmd)
+                launched = True
+            else:
+                print("[DAEMON] Could not resolve main browser exe from PWA shortcut.")
+                
+        except Exception as e:
+            print(f"[DAEMON] PWA Launch Parse Error: {e}")
+
+    if not launched:
+        # Fallback to os.startfile (Browser Tab)
+        print(f"[DAEMON] Fallback to OS Launch: {url}")
+        os.startfile(url)
+        
+    return {"success": True, "method": "pwa_forced" if launched else "os_fallback", "url": url}
 
 
 @register_skill(

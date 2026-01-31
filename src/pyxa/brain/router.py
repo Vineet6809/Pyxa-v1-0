@@ -105,40 +105,53 @@ class BrainRouter(BaseBrainProvider):
     def _auto_route(self, system_prompt: str, user_query: str) -> Dict[str, Any]:
         """
         Adaptive routing logic.
-        
-        1. Try Local Brain
-        2. Validate response (JSON, non-empty, no errors)
-        3. Fallback to Cloud if validation fails
+        Respects 'config.brain.provider' preference.
         """
-        # Step 1: Try Local
-        if self._local.is_available():
-            local_result = self._call_local(system_prompt, user_query)
-            
-            # Step 2: Validate
-            validation_error = self._validate_response(local_result)
-            
-            if validation_error is None:
-                # Valid response from Local
-                return local_result
-            
-            # Step 3: Fallback to Cloud
-            logger.warning(f"[Router] Local failed validation: {validation_error}")
-            self._last_fallback_reason = validation_error
-            self._fallback_count += 1
-            
-            if self._cloud.is_available():
-                logger.info("[Router] Falling back to Cloud...")
-                cloud_result = self._call_cloud(system_prompt, user_query)
-                self._last_provider = "cloud (fallback)"
-                return cloud_result
-            else:
-                # No cloud available, return local result anyway
-                logger.warning("[Router] Cloud unavailable, returning local result")
-                return local_result
+        # Deferred import to avoid circular dependency
+        from pyxa.core.config import get_config
         
-        # Local unavailable, try Cloud
-        if self._cloud.is_available():
-            return self._call_cloud(system_prompt, user_query)
+        # Get preference
+        config = get_config().config.brain
+        primary = config.provider
+        
+        # Strategy 1: Prefer Cloud
+        if primary == "cloud":
+            if self._cloud.is_available():
+                result = self._call_cloud(system_prompt, user_query)
+                if "error" not in result:
+                    return result
+                # Fallback to local
+                logger.warning(f"[Router] Cloud failed, falling back to Local. Error: {result.get('error')}")
+                self._last_fallback_reason = str(result.get('error'))
+                self._fallback_count += 1
+            
+            if self._local.is_available():
+                return self._call_local(system_prompt, user_query)
+        
+        # Strategy 2: Prefer Local (Default)
+        else:
+            if self._local.is_available():
+                local_result = self._call_local(system_prompt, user_query)
+                validation_error = self._validate_response(local_result)
+                
+                if validation_error is None:
+                    return local_result
+                
+                # Fallback to Cloud
+                logger.warning(f"[Router] Local failed validation: {validation_error}")
+                self._last_fallback_reason = validation_error
+                self._fallback_count += 1
+                
+                if self._cloud.is_available():
+                    logger.info("[Router] Falling back to Cloud...")
+                    self._last_provider = "cloud (fallback)"
+                    return self._call_cloud(system_prompt, user_query)
+                else:
+                    return local_result
+
+            # Local unavailable, try Cloud
+            if self._cloud.is_available():
+                return self._call_cloud(system_prompt, user_query)
         
         return {"error": "No brain available", "thought": "Neither Local nor Cloud is configured."}
     

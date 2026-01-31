@@ -2,7 +2,19 @@
 
 All notable changes to the PyXA project will be documented in this file.
 
-## [0.3.0] - 2026-01-31 (The Evolution)
+## [0.5.0] - 2026-02-01 (Production Ready)
+### Added
+- **Secrets Manager**: `src/pyxa/core/secrets.py` with Fernet encryption.
+    - Zero-Trust architecture: Keys are encrypted on disk (`data/secrets.enc`).
+    - `data/master.key` generated on first run.
+- **Watchdog**: `src/pyxa/core/watchdog.py` for self-healing.
+    - Monitors Backend API and Godot Avatar process.
+    - Auto-restarts components on failure.
+- **Build Pipeline**: `scripts/build_release.py` automation.
+    - Bundles Backend (PyInstaller) and Frontend (Vite).
+    - Handles hidden imports (`fastapi`, `winrt`, `cryptography`).
+
+## [0.4.0] - 2026-01-31 (Hybrid Intelligence)
 ### Added
 - **FastAPI Backend**: `src/pyxa/server/api.py` (Headless Brain) with `/status`, `/command`.
 - **Tauri Frontend**: `ui/dashboard` (Mission Control) with Celestial Glassmorphism theme.

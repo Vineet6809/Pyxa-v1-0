@@ -38,7 +38,7 @@ class SystemMonitor:
         # State
         self.backend_failures = 0
         self.godot_failures = 0
-        self.max_failures = 3
+        self.max_failures = 5 # Increased from 3 to prevent false positives
 
     def start(self):
         """Start the watchdog thread."""
@@ -58,6 +58,9 @@ class SystemMonitor:
             
     def _monitor_loop(self):
         """Main monitoring loop."""
+        # Startup grace period
+        time.sleep(10) 
+        
         while self._running:
             try:
                 self.check_health()
@@ -71,7 +74,7 @@ class SystemMonitor:
         # 1. Check Backend API
         if not self._check_api():
             self.backend_failures += 1
-            logger.warning(f"[Watchdog] Backend unresponsive (Failures: {self.backend_failures})")
+            logger.warning(f"[Watchdog] Backend unresponsive (Failures: {self.backend_failures}/{self.max_failures})")
             
             if self.backend_failures >= self.max_failures:
                 logger.error("[Watchdog] Backend DEAD. Triggering HEAL...")
@@ -97,7 +100,7 @@ class SystemMonitor:
     def _check_api(self) -> bool:
         """Ping the API status endpoint."""
         try:
-            with urllib.request.urlopen("http://127.0.0.1:8000/status", timeout=2) as response:
+            with urllib.request.urlopen("http://127.0.0.1:8000/status", timeout=4) as response:
                 return response.status == 200
         except Exception:
             return False
