@@ -160,6 +160,8 @@ class AgentLoop(QThread):
         self._paused = False
         self._mutex = QMutex()
         self._context = LoopContext()
+        self._pause_event = threading.Event()
+        self._pause_event.set() # Start unpaused
         self._ipc_callback: Optional[Callable[[str, Dict], None]] = None
         self._action_handlers: Dict[str, Callable[[Dict], bool]] = {}
         
@@ -195,10 +197,14 @@ class AgentLoop(QThread):
             self._stop_requested = True
     
     def request_pause(self) -> None:
+        """Pause the agent loop."""
+        self._pause_event.clear()
         with QMutexLocker(self._mutex):
             self._paused = True
     
     def request_resume(self) -> None:
+        """Resume the agent loop."""
+        self._pause_event.set()
         with QMutexLocker(self._mutex):
             self._paused = False
     
@@ -207,8 +213,7 @@ class AgentLoop(QThread):
             return self._stop_requested
     
     def _is_paused(self) -> bool:
-        with QMutexLocker(self._mutex):
-            return self._paused
+        return not self._pause_event.is_set()
 
     def get_state(self) -> Dict[str, Any]:
         """
@@ -223,8 +228,19 @@ class AgentLoop(QThread):
                 "cycle": self._context.cycle_count,
                 "paused": self._paused,
                 "active_window": self._context.active_window or "Unknown",
-                "last_confidence": self._context.llm_confidence
+                "last_confidence": self._context.llm_confidence,
+                "metrics": self.get_metrics()
             }
+
+    def get_metrics(self) -> Dict[str, Any]:
+        """Get performance metrics."""
+        usage = self._llm_engine.get_token_usage()
+        return {
+            "uptime_cycles": self._context.cycle_count,
+            "tokens_total": sum(usage),
+            "tokens_input": usage[0],
+            "tokens_output": usage[1]
+        }
     
     def submit_input(self, text: str) -> None:
         """
@@ -296,8 +312,8 @@ class AgentLoop(QThread):
                     godot_bridge.send_state(AgentState.ERROR)
                     break
                 
-                while self._is_paused() and not self._should_stop():
-                    time.sleep(0.1)
+                # Blocking pause wait (cpu efficient)
+                self._pause_event.wait()
                 
                 if self._should_stop():
                     break

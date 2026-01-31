@@ -165,6 +165,42 @@ async def post_command(request: CommandRequest):
 
     return {"status": "accepted", "command": request.command}
 
+class VisibilityRequest(BaseModel):
+    visible: bool
+
+@app.post("/control/pause")
+async def pause_agent():
+    """Pause the agent loop."""
+    agent = app_state["agent"]
+    if agent:
+        agent.request_pause()
+        return {"status": "paused"}
+    raise HTTPException(status_code=503, detail="Agent offline")
+
+@app.post("/control/resume")
+async def resume_agent():
+    """Resume the agent loop."""
+    agent = app_state["agent"]
+    if agent:
+        agent.request_resume()
+        return {"status": "running"}
+    raise HTTPException(status_code=503, detail="Agent offline")
+
+@app.post("/control/avatar")
+async def set_avatar_visibility(req: VisibilityRequest):
+    """Toggle avatar visibility."""
+    from pyxa.ipc.godot_bridge import godot_bridge
+    godot_bridge.set_visibility(req.visible)
+    return {"status": "ok", "visible": req.visible}
+
+@app.get("/stats")
+async def get_stats():
+    """Get detailed statistics."""
+    agent = app_state["agent"]
+    if not agent:
+        return {"error": "Agent offline"}
+    return agent.get_metrics()
+
 @app.get("/history")
 async def get_history(limit: int = 10):
     """Get recent interaction history."""

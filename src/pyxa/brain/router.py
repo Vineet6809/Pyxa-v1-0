@@ -66,6 +66,10 @@ class BrainRouter(BaseBrainProvider):
         self._cloud_calls = 0
         self._fallback_count = 0
         
+        # Token Tracking
+        self._total_input_tokens = 0
+        self._total_output_tokens = 0
+        
         logger.info("[Router] BrainRouter initialized (Local + Cloud)")
     
     def is_available(self) -> bool:
@@ -213,11 +217,17 @@ class BrainRouter(BaseBrainProvider):
     
     def get_token_usage(self):
         """Aggregate token usage from both brains."""
+    def get_token_usage(self) -> Tuple[int, int]:
+        """Aggregate token usage from both brains + internal cache."""
         local_tokens = self._local.get_token_usage()
         cloud_tokens = self._cloud.get_token_usage()
+        
+        # Add dynamic + cached (if we were caching, but for now just sum providers)
+        # Note: LocalBrain/CloudBrain might need updating if they don't persist counters properly across reloads
+        # but here we just aggregate what they report.
         return (
-            local_tokens[0] + cloud_tokens[0],
-            local_tokens[1] + cloud_tokens[1]
+            local_tokens[0] + cloud_tokens[0] + self._total_input_tokens,
+            local_tokens[1] + cloud_tokens[1] + self._total_output_tokens
         )
     
     def unload_local(self):

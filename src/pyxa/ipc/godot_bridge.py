@@ -370,6 +370,17 @@ class GodotBridge:
             {"command": command, **kwargs}
         )
 
+    def set_visibility(self, visible: bool) -> bool:
+        """
+        Set avatar visibility.
+        Args:
+           visible: True to show, False to hide/fade.
+        """
+        return self._send_message(
+            MessageType.COMMAND, 
+            {"command": "set_visible", "visible": visible}
+        )
+
 
 def create_agent_loop_callback(bridge: GodotBridge) -> Callable[[str, Dict], None]:
     """
