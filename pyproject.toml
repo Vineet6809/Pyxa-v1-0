@@ -46,6 +46,7 @@ uvicorn = "^0.27.0"                 # Phase 9: ASGI Server
 yt-dlp = "^2023.11.16"              # Phase 9: PWA Injection
 pywin32 = "^306"                    # Phase 10: Shortcut Analysis
 cryptography = "^42.0.0"            # Phase 12: Secrets Encryption
+psutil = "^5.9.0"                   # Phase 12: Watchdog Process Monitoring
 
 
 [tool.poetry.group.dev.dependencies]

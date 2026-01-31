@@ -22,14 +22,17 @@ TAURI_DIR = ROOT_DIR / "ui/dashboard"
 
 # Process Handlers
 processes = []
+backend_process = None
+godot_process = None
 
 def run_backend():
     print("[ORCHESTRATOR] Starting Brain (FastAPI)...")
     # Using python -m uvicorn ... to ensure same python env
     cmd = [sys.executable, "-m", "uvicorn", "src.pyxa.server.api:app", "--port", "8000", "--host", "127.0.0.1"]
-    p = subprocess.Popen(cmd)
-    processes.append(p)
-    p.wait()
+    global backend_process
+    backend_process = subprocess.Popen(cmd)
+    processes.append(backend_process)
+    backend_process.wait()
 
 def run_godot():
     # Attempt to find Godot
@@ -78,8 +81,9 @@ def run_godot():
         else:
             return
 
-    p = subprocess.Popen(cmd, creationflags=subprocess.DETACHED_PROCESS)
-    processes.append(p)
+    global godot_process
+    godot_process = subprocess.Popen(cmd, creationflags=subprocess.DETACHED_PROCESS)
+    processes.append(godot_process)
     # Don't wait, it runs independent
 
 def run_frontend():
@@ -111,6 +115,39 @@ def input_loop():
                 p.kill() # or terminate
             os._exit(0)
 
+
+# 4. Start Watchdog (Self-Healing)
+import psutil
+from src.pyxa.core.watchdog import SystemMonitor
+
+def get_godot_pid():
+    global godot_process
+    if godot_process and godot_process.poll() is None:
+        return godot_process.pid
+    return None
+
+def restart_backend_wrapper():
+    global backend_process
+    print("[ORCHESTRATOR] Watchdog requested Backend restart...")
+    if backend_process:
+        backend_process.kill()
+        processes.remove(backend_process)
+    
+    # Run in thread to not block watchdog
+    t = threading.Thread(target=run_backend, daemon=True)
+    t.start()
+
+def restart_godot_wrapper():
+    global godot_process
+    print("[ORCHESTRATOR] Watchdog requested Avatar restart...")
+    if godot_process:
+        if godot_process.poll() is None:
+            godot_process.kill()
+        if godot_process in processes:
+            processes.remove(godot_process)
+    
+    run_godot()
+
 if __name__ == "__main__":
     # 1. Start Backend in Thread
     t_backend = threading.Thread(target=run_backend, daemon=True)
@@ -123,13 +160,21 @@ if __name__ == "__main__":
     run_godot()
     
     # 3. Start Frontend (Main Thread or Thread? User said Thread 2)
-    # We run frontend in thread so we can capture 'q' in main
     t_frontend = threading.Thread(target=run_frontend, daemon=True)
     t_frontend.start()
+    
+    # 4. Start Watchdog
+    monitor = SystemMonitor(
+        restart_backend_callback=restart_backend_wrapper,
+        restart_godot_callback=restart_godot_wrapper,
+        godot_pid_provider=get_godot_pid
+    )
+    monitor.start()
     
     try:
         input_loop()
     except KeyboardInterrupt:
         print("\n[ORCHESTRATOR] Interrupted.")
+        monitor.stop()
         for p in processes:
             p.terminate()
