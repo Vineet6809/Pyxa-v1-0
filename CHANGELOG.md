@@ -2,6 +2,18 @@
 
 All notable changes to the PyXA project will be documented in this file.
 
+## [0.7.0] - 2026-02-01 (The Firewall)
+### Added
+- **Security Scanner** (`src/pyxa/security/scanner.py`): AST-based static analysis.
+    - Detects dangerous imports (os, subprocess) -> Blocks.
+    - Detects network imports (requests, socket) -> Requires Approval.
+- **Permission System** (`src/pyxa/security/permissions.py`): Human-in-the-loop.
+    - Persists to `data/permissions.json`.
+    - API: `/control/approve`, `/control/pending`.
+- **Windows Sandbox** (`src/pyxa/core/sandbox.py`): Code Interpreter isolation.
+    - Generates `.wsb` config dynamically.
+    - Skill: `secure_code_execution`.
+
 ## [0.6.0] - 2026-02-01 (Interface Mastery)
 ### Added
 - **Mission Control UI**: `ui/dashboard` (Tauri/React).
@@ -51,6 +63,14 @@ All notable changes to the PyXA project will be documented in this file.
 
 ### Changed
 - **Architecture**: `HybridBrain` replaced by `BrainRouter` (circular dependency fix).
+
+### Phase 14: The Firewall & UI Polish
+- **Security**: Added `SecurityScanner` for AST-based risk analysis of community skills.
+- **Permissions**: Implemented `PermissionManager` and `ApprovalModal` for human-in-the-loop control.
+- **Sandbox**: Integrated Windows Sandbox (`.wsb`) for high-risk code execution.
+- **UI**: Complete modernization of "Mission Control" dashboard (Celestial Glassmorphism, Mesh Gradients, Pure CSS).
+- **Fix**: Resolved `threading` import error in `AgentLoop`.
+- **Dependencies**: Added `fastapi`, `uvicorn`, `yt-dlp`.
 
 ### Changed
 - **Dependency**: Added `pywin32` for Shortcut analysis.
