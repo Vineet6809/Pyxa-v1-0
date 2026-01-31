@@ -263,6 +263,11 @@ async def add_folder(request: FolderRequest):
     librarian.add_path(path)
     return {"status": "success", "message": f"Now monitoring: {path}"}
 
+@app.get("/knowledge/folders")
+async def get_folders():
+    """Get list of monitored folders."""
+    return {"folders": list(librarian.monitored_paths), "count": librarian.handler.get_file_count() if hasattr(librarian.handler, 'get_file_count') else 0}
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)

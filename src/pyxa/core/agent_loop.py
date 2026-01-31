@@ -51,6 +51,8 @@ import pyxa.skills.filesystem
 import pyxa.skills.web
 import pyxa.skills.windows_control
 import pyxa.skills.app_workflows
+# Community Skills
+import pyxa.skills.community.joke_of_day
 
 # pHash for verification
 try:

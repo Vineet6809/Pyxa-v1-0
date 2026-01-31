@@ -64,6 +64,12 @@ All notable changes to the PyXA project will be documented in this file.
 ### Changed
 - **Architecture**: `HybridBrain` replaced by `BrainRouter` (circular dependency fix).
 
+### Phase 15: The Librarian (Desktop RAG)
+- **Knowledge Store**: Local Vector DB (LanceDB) with `fastembed` (ONNX) for zero-cloud embeddings.
+- **Librarian**: Background `watchdog` process to auto-ingest PDF/DOCX/Text files from monitored folders.
+- **RAG Injection**: Dynamic injection of relevant file chunks into the System Prompt for "Recall" capabilities.
+- **Privacy**: Custom cache configuration to avoid Windows admin privileges and ensure local-only execution.
+
 ### Phase 14: The Firewall & UI Polish
 - **Security**: Added `SecurityScanner` for AST-based risk analysis of community skills.
 - **Permissions**: Implemented `PermissionManager` and `ApprovalModal` for human-in-the-loop control.
