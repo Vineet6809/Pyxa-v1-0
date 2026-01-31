@@ -45,6 +45,7 @@ fastapi = "^0.109.0"                # Phase 9: Headless Brain
 uvicorn = "^0.27.0"                 # Phase 9: ASGI Server
 yt-dlp = "^2023.11.16"              # Phase 9: PWA Injection
 pywin32 = "^306"                    # Phase 10: Shortcut Analysis
+cryptography = "^42.0.0"            # Phase 12: Secrets Encryption
 
 
 [tool.poetry.group.dev.dependencies]

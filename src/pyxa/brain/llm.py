@@ -198,7 +198,24 @@ class CloudBrain(BaseBrainProvider):
     def _load_config(self):
         """Load settings from config."""
         config = get_config().config.brain
-        self._api_key = config.api_key
+        
+        # Phase 12: Secrets Manager Integration (Zero-Trust)
+        from pyxa.core.secrets import get_secret
+        
+        # Heuristic to find correct key
+        key = None
+        if "groq.com" in config.base_url:
+            key = get_secret("GROQ_API_KEY")
+        elif "deepseek" in config.base_url:
+            key = get_secret("DEEPSEEK_API_KEY")
+        elif "openai.com" in config.base_url:
+            key = get_secret("OPENAI_API_KEY")
+        elif "googleapis" in config.base_url: # Gemini
+            key = get_secret("GEMINI_API_KEY")
+            
+        # Fallback to config or override
+        self._api_key = key if key else config.api_key
+        
         self._base_url = config.base_url
         self._model = config.model
         self._max_tokens = config.max_tokens
