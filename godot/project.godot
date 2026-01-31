@@ -33,6 +33,10 @@ window/subwindows/embed_subwindows=false
 window/per_pixel_transparency/allowed=true
 window/per_pixel_transparency/enabled=true
 
+[global_group]
+
+avatar=""
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"

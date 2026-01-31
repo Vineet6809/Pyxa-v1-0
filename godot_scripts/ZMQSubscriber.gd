@@ -76,8 +76,28 @@ func _handle_message(json_str: String):
 				emit_signal("animation_triggered", payload.get("animation"), payload.get("loop", false), payload.get("speed", 1.0))
 			"audio_cue":
 				emit_signal("audio_cue_received", payload.get("cue"))
+			"command":
+				_handle_command(payload)
 	else:
 		printerr("ZMQ: JSON Parse Error")
+
+func _handle_command(payload: Dictionary):
+	var cmd = payload.get("command", "")
+	match cmd:
+		"hide_avatar":
+			# Hide the avatar model
+			var avatar = get_tree().get_first_node_in_group("avatar")
+			if avatar:
+				avatar.visible = false
+			print("Avatar hidden")
+		"show_avatar":
+			# Show the avatar model
+			var avatar = get_tree().get_first_node_in_group("avatar")
+			if avatar:
+				avatar.visible = true
+			print("Avatar shown")
+		_:
+			print("Unknown command: %s" % cmd)
 
 func _exit_tree():
 	if socket:

@@ -93,6 +93,17 @@ You MUST respond with ONLY a valid JSON object. No markdown fences, no explanati
 2. If no tool exists → Use primitive actions (click, type, etc.)
 3. If uncertain → Use "wait" and explain in thought
 
+## Common Shortcuts (USE THESE FIRST)
+When user says "Open [Website]", ALWAYS use the web.open_url tool:
+- "Open YouTube" → call_tool: web.open_url(url="https://youtube.com")
+- "Open Google" → call_tool: web.open_url(url="https://google.com")
+- "Open Gmail" → call_tool: web.open_url(url="https://gmail.com")
+- "Open [any site]" → call_tool: web.open_url(url="https://[site].com")
+
+When user says "Open [App]", use app_launcher.open_program:
+- "Open Notepad" → call_tool: app_launcher.open_program(name="notepad")
+- "Open Chrome" → call_tool: app_launcher.open_program(name="chrome")
+
 ## Tool Definitions (JSON Schema)
 {tools_json}
 

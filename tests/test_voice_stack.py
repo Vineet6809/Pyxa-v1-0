@@ -40,8 +40,8 @@ class TestVoiceStack(unittest.TestCase):
         
     def test_observe_hearing(self):
         """Test _observe checks the ears"""
-        # Setup: Ears hear "Hello Jarvis"
-        self.agent.hearing_system.text.return_value = "Hello Jarvis"
+        # Setup: Ears hear "Hello PyXA"
+        self.agent.hearing_system.text.return_value = "Hello PyXA"
         self.agent.hearing_system.running = True
         
         # Run Observe
@@ -58,7 +58,7 @@ class TestVoiceStack(unittest.TestCase):
             self.agent._observe()
             
         # Assertion: Voice command captured in context
-        self.assertEqual(self.agent._context.voice_command, "Hello Jarvis")
+        self.assertEqual(self.agent._context.voice_command, "Hello PyXA")
         # Assertion: polled the ears
         self.agent.hearing_system.text.assert_called_once()
     

@@ -68,3 +68,4 @@ python-installer.exe
 scripts/transliterate_cli.py
 scripts/test_*.py
 scripts/probe_*.py
+research/img/

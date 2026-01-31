@@ -34,6 +34,7 @@ from enum import Enum
 from typing import Optional, Callable, Dict, Any, List
 from dataclasses import dataclass, field
 
+import queue
 from PyQt6.QtCore import QThread, pyqtSignal, QMutex, QMutexLocker
 
 from pyxa.core.safety import safety_layer, is_kill_switch_engaged
@@ -144,6 +145,7 @@ class AgentLoop(QThread):
     agent_halted = pyqtSignal(str)            # Reason for halt
     action_planned = pyqtSignal(dict)         # Planned action details
     verification_result = pyqtSignal(bool, str)  # (passed, details)
+    ui_log_signal = pyqtSignal(str, str) # Emits (author, message) for chat UI
     
     # Timing constants
     ORIENT_DELAY = 0.3     # Context building
@@ -159,6 +161,9 @@ class AgentLoop(QThread):
         self._context = LoopContext()
         self._ipc_callback: Optional[Callable[[str, Dict], None]] = None
         self._action_handlers: Dict[str, Callable[[Dict], bool]] = {}
+        
+        # Input Queue for UI Text
+        self.ui_input_queue = queue.Queue()
         
         # Core subsystems
         self._llm_engine = LlmEngine()
@@ -278,6 +283,12 @@ class AgentLoop(QThread):
                 self._observe()
                 if self._should_stop(): break
                 
+                # ARCHITECT OPTIMIZATION: Idle Throttle
+                # If no voice command and no UI input, sleep to save CPU
+                if not self._context.voice_command:
+                    time.sleep(1.5)  # 1.5s idle between cycles (was 0)
+                    continue  # Skip to next cycle without full OODA
+                
                 # 2. ORIENT
                 self._notify_phase(AgentPhase.ORIENTING)
                 self._orient()
@@ -361,6 +372,16 @@ class AgentLoop(QThread):
         """OBSERVE: Capture screen and check ears."""
         print("[AGENT] 👁️ OBSERVE: Capturing screen and listening...")
 
+        # 0. Check UI Text Input (Priority)
+        try:
+            ui_text = self.ui_input_queue.get_nowait()
+            print(f"[AGENT] ⌨️ UI INPUT: '{ui_text}'")
+            self.ui_log_signal.emit("User", ui_text)
+            self._context.voice_command = ui_text # Treat as voice command for now
+            return # Skip voice listening if we have text
+        except queue.Empty:
+            pass
+
         # 1. Check Voice Input
         if self._voice_enabled and self.hearing_system:
             # Polling return (text, source)
@@ -369,6 +390,7 @@ class AgentLoop(QThread):
                 text, source = voice_data
                 print(f"[AGENT] 👂 HEARD ({source}): '{text}'")
                 if source == "USER":
+                    self.ui_log_signal.emit("User", text) # Log voice to UI too
                     self._context.voice_command = text
                     # Wake Word Logic: Implicitly handled by RealtimeSTT waking up
                     # We treat user input as a trigger to Orient immediately
@@ -476,6 +498,20 @@ class AgentLoop(QThread):
             user_query=self._context.semantic_context
         )
         
+        # DEBUG: Print raw response to catch errors
+        if "error" in llm_response:
+             error_msg = f"LLM Error: {llm_response['error']}"
+             print(f"[AGENT] ❌ {error_msg}")
+             print(f"[AGENT] Raw: {llm_response.get('raw', '')}")
+             self.ui_log_signal.emit("Thought", error_msg)
+             # Use safe fallback
+             llm_response = {
+                 "action": "wait",
+                 "thought": error_msg,
+                 "params": {},
+                 "confidence": 0.0
+             }
+        
         # Parse result
         action_type = llm_response.get("action", "wait")
         params = llm_response.get("params", {})
@@ -504,6 +540,8 @@ class AgentLoop(QThread):
             "confidence": confidence,
             "thought": thought
         })
+        
+        self.ui_log_signal.emit("Thought", thought)
         
         print(f"[AGENT]    Thought: {thought}")
         print(f"[AGENT]    Planned: {action_type} -> {target}")
@@ -541,6 +579,7 @@ class AgentLoop(QThread):
                 tool_args = params.get("args", {})
                 
                 print(f"[AGENT]    🛠️ EXECUTING SKILL: {tool_name}")
+                self.ui_log_signal.emit("System", f"Executing: {tool_name}")
                 result = SkillRegistry.execute_skill(tool_name, tool_args)
                 print(f"[AGENT]    Skill Result: {result}")
                 
@@ -582,6 +621,7 @@ class AgentLoop(QThread):
     def _speak(self, text: str) -> None:
         """Speak text and sync with avatar emotion."""
         print(f"[AGENT] 🗣️ {text}")
+        self.ui_log_signal.emit("PyXA", text)
         
         # 1. Analyze Sentiment
         try:

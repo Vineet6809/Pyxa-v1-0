@@ -2,6 +2,35 @@
 
 All notable changes to the PyXA project will be documented in this file.
 
+## [0.3.0] - Phase 13: Hybrid Brain & Cloud Integration
+
+### Added
+- **Hybrid Brain Architecture**:
+    - `src/pyxa/core/config.py`: Centralized configuration with `BrainConfig`, `UIConfig`, `ConfigManager`.
+    - `src/pyxa/brain/llm.py`: Complete rewrite with `LocalBrain`, `CloudBrain`, `HybridBrain` classes.
+    - Automatic fallback between Cloud and Local providers.
+    - Token tracking for cost awareness.
+    - Retry logic with exponential backoff.
+
+- **Cloud Provider Support**:
+    - DeepSeek, OpenAI, Gemini, Groq presets.
+    - OpenAI-compatible API for easy provider switching.
+    - Persistent settings in `data/brain_config.json`.
+
+- **UI Enhancements**:
+    - `SettingsDialog` for configuring API keys and providers.
+    - Provider badge (☁️ Cloud / 💻 Local) in header.
+    - Quick Actions bar: Stop/Start toggle, Toggle Avatar.
+    - Token counter display.
+
+- **Godot Integration**:
+    - `send_command()` method in `godot_bridge.py`.
+    - Avatar visibility commands (`show_avatar`/`hide_avatar`).
+    - `_handle_command()` in `ZMQSubscriber.gd`.
+
+### Changed
+- `prompts.py`: Added explicit "Open URL" shortcuts for better command routing.
+
 ## [0.2.0] - Phase 6: Memory & Mastery
 
 ### Added

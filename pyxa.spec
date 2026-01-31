@@ -62,6 +62,9 @@ datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('RealtimeSTT')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
+tmp_ret = collect_all('rdflib')
+datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+
 # Add local assets
 datas += [
     ('src/pyxa/assets', 'pyxa/assets'),
@@ -80,10 +83,10 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
-    hookspath=[],
+    hookspath=['scripts/hooks'],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=['tensorboard', 'matplotlib', 'tkinter', 'notebook', 'scipy.io', 'scipy.sparse', 'webrtcvad'],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,

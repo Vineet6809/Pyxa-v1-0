@@ -1,50 +1,72 @@
-# PyXA - Python Extensible Agent
+# PyXA: Python Extensible Agent (v1.0)
+> *A Zero-Trust, Local-First Digital Operator for Windows 11*
 
-A **Local-First Digital Operator** for Windows 11.
+![PyXA Banner](https://via.placeholder.com/800x200.png?text=PyXA+Digital+Operator)
 
-PyXA is not a chatbot—it's an autonomous desktop agent that can see your screen, understand UI elements, and execute tasks while you work.
+PyXA is an autonomous AI agent designed to operate your Windows PC. It combines a local "Brain" (LLM) with a "Body" (Vision, Voice, Avatar) to understand your intent and execute tasks securely.
 
-## ✨ Features
+## 🚀 Features
+-   **Zero-Trust Architecture**: Every action is a hypothesis that must be verified.
+-   **Local-First**: Runs on-device using quantized models (Llama/Mistral/Qwen).
+-   **Holographic Avatar**: Custom Godot-based sidecar interface.
+-   **Deep Integration**: Winsdk, PyAudiowPatch, and UIAutomation for native control.
 
-- **Celestial Glassmorphism UI** - Native Windows 11 Mica effects via PyQt6
-- **Zero-Copy Vision** - Windows.Media.Ocr for instant screen reading
-- **Avatar Companion** - Genshin-style 3D character via Godot 4 sidecar
-- **Human-Safe** - All code execution happens in Windows Sandbox
+## 🛠️ Installation
 
-## 🚀 Quick Start
+### Prerequisites
+-   Windows 11 (Strict Requirement)
+-   Python 3.10+
+-   Visual C++ Redistributables (for OnnxRuntime/Llama.cpp)
 
-```powershell
-# Install with pip
-pip install -e .
+### Setup
+1.  **Clone the repository**:
+    ```bash
+    git clone https://github.com/your-repo/pyxa.git
+    cd pyxa
+    ```
 
-# Run PyXA
-pyxa
+2.  **Install Dependencies**:
+    ```bash
+    pip install poetry
+    poetry install
+    # OR
+    pip install -r requirements.txt (if generated)
+    ```
+
+3.  **Setup Godot (Optional)**:
+    -   Download Godot 4.x.
+    -   Open `godot/project.godot`.
+    -   Export project as `Avatar.exe` to the root folder (optional for `run_all.py`).
+
+## 🎮 Usage
+
+### Launching PyXA
+Run the orchestrator to start the Agent and Avatar:
+```bash
+python run_all.py
 ```
+
+### Voice Commands
+PyXA is always listening (no wake word required). Just speak or type your command.
+*   *"Hey PyXA, organize my downloads folder."*
+*   *"Computer, open Notepad and type a poem."*
+*   *"What is on my screen?"*
+
+### Keyboard Shortcuts
+-   **CTRL+ALT+Q**: Emergency Kill Switch (Immediately terminates agent loop).
 
 ## 🏗️ Architecture
+-   **Brain**: `llama-cpp-python` / `TaskPlanner`
+-   **Eyes**: `Windows.Media.Ocr` (WinRT)
+-   **Ears**: `RealtimeSTT` / `pyaudiowpatch` (System Loopback)
+-   **Voice**: `Kokoro-ONNX`
+-   **Hands**: `pyautogui` / `uiautomation`
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                        PyXA Core                             │
-├──────────────┬──────────────┬──────────────┬────────────────┤
-│   UI Shell   │    Vision    │     IPC      │     Voice      │
-│  (PyQt6)     │  (winrt)     │   (ZeroMQ)   │   (Kokoro)     │
-└──────────────┴──────────────┴──────────────┴────────────────┘
-                                     │
-                                     ▼
-                            ┌───────────────┐
-                            │  Godot 4      │
-                            │  Avatar       │
-                            │  (Sidecar)    │
-                            └───────────────┘
-```
+## 📜 Credits
+-   **Architect**: [Your Name/User]
+-   **Engineered by**: Google DeepMind / Gemini Prototype
+-   **Avatar Tech**: Godot Engine 4
+-   **Speech Tech**: RealtimeSTT, Kokoro
 
-## 📋 Requirements
-
-- Windows 11
-- Python 3.11+
-- Intel i5-1235U or better (16GB RAM recommended)
-
-## 📚 Documentation
-
-See [docs/architecture_decisions.md](docs/architecture_decisions.md) for technical details.
+---
+*Built with ❤️ for the Local AI Community.*

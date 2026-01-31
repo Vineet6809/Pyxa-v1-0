@@ -45,6 +45,7 @@ textblob = "^0.17.1"                # Phase 7: Sentiment Analysis
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"
+pyinstaller = "^6.3.0"
 
 [tool.poetry.extras]
 # Optional dependencies that may not work on all Python versions
