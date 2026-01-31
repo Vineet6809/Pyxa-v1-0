@@ -2,6 +2,19 @@
 
 All notable changes to the PyXA project will be documented in this file.
 
+## [0.6.0] - 2026-02-01 (Interface Mastery)
+### Added
+- **Mission Control UI**: `ui/dashboard` (Tauri/React).
+    - Stop/Start Toggle (Instant Pause).
+    - Avatar Visibility Toggle (ZeroMQ).
+    - Metrics Card (Real-time Token Usage).
+- **Backend API**: `src/pyxa/server/api.py`.
+    - `/control/pause`, `/control/resume`, `/control/avatar`.
+    - `/stats` for monitoring.
+- **OpenClaw Protocol**: `src/pyxa/skills/openclaw.py`.
+    - Extensible plugin system for `skills/community/`.
+    - Dynamic loading with error isolation.
+
 ## [0.5.0] - 2026-02-01 (Production Ready)
 ### Added
 - **Secrets Manager**: `src/pyxa/core/secrets.py` with Fernet encryption.
