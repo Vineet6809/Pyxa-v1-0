@@ -47,6 +47,10 @@ yt-dlp = "^2023.11.16"              # Phase 9: PWA Injection
 pywin32 = "^306"                    # Phase 10: Shortcut Analysis
 cryptography = "^42.0.0"            # Phase 12: Secrets Encryption
 psutil = "^5.9.0"                   # Phase 12: Watchdog Process Monitoring
+pypdf = "^4.0.0"                    # Phase 15: PDF Ingestion
+python-docx = "^1.1.0"              # Phase 15: DOCX Ingestion
+fastembed = "^0.2.0"                # Phase 15: Local ONNX Embeddings
+
 
 
 [tool.poetry.group.dev.dependencies]
