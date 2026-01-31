@@ -2,7 +2,22 @@
 
 All notable changes to the PyXA project will be documented in this file.
 
-## [0.3.0] - Phase 13: Hybrid Brain & Cloud Integration
+## [0.3.0] - 2026-01-31 (The Evolution)
+### Added
+- **FastAPI Backend**: `src/pyxa/server/api.py` (Headless Brain) with `/status`, `/command`.
+- **Tauri Frontend**: `ui/dashboard` (Mission Control) with Celestial Glassmorphism theme.
+- **Daemon Skills**: `app_workflows.py` for YouTube PWA injection and WhatsApp Vision Flow.
+- **Orchestration**: `run_all.py` to launch Server, UI, and Avatar simultaneously.
+
+### Changed
+- **Architecture**: Split Monolith (PyQt) into Distributed System (FastAPI + React).
+- **Agent Loop**: Exposed `get_state()` and `submit_input()` for API access.
+- **Dependencies**: Added `fastapi`, `uvicorn`, `yt-dlp`.
+
+### Fixed
+- **Daemon Logic**: Renamed module to `app_workflows.py` for clarity.
+
+## [0.2.5] - Phase 13: Hybrid Brain & Cloud Integration
 
 ### Added
 - **Hybrid Brain Architecture**:

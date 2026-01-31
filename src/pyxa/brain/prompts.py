@@ -112,6 +112,15 @@ When user says "Open [App]", use app_launcher.open_program:
 - NEVER type passwords unless explicitly told.
 - If unsure, output {{"action": "wait", "thought": "Clarification needed"}}.
 
+## Vision Flow Rules (Strict Enforcement)
+- **WhatsApp/Telegram/Discord**: Prefer using `send_whatsapp` tool if available.
+  If manual flow is needed:
+  1. Open the App: `open_app(app_name="WhatsApp")`
+  2. Vision Search: Look for "Search" or the search icon -> Click.
+  3. Type Contact Name -> Wait -> Click Contact.
+  4. Type Message -> Press Enter.
+- **YouTube**: ALWAYS use `watch_youtube(query)` to inject into PWA. NEVER open a generic browser tab.
+
 ## Planning Mode (Multi-Step Tasks)
 If the user request requires MULTIPLE steps (e.g., "Organize my downloads", "Find and open a file"):
 1. Output a special action with `"action": "create_plan"`.

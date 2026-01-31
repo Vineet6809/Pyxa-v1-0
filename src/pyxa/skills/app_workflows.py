@@ -26,7 +26,7 @@ except ImportError:
 from pyxa.skills.registry import register_skill
 from pyxa.vision import vision_engine
 # We might need lower-level control or context access
-from pyxa.skills.windows_control import get_automation  # For typing/clicking if vision fails?
+# from pyxa.skills.windows_control import get_controller  # (Optional)
 # Or we might use pyautogui as "The Hands" logic described in agent_loop.
 
 # Placeholder imports if direct modules aren't available, 
