@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import './index.css';
 import SettingsPanel from './components/SettingsPanel';
+import SkillStore from './components/SkillStore';
 
 const API_BASE = 'http://localhost:8000';
 
@@ -67,6 +68,7 @@ function ApprovalModal() {
 
 // Main App
 function App() {
+  const [activeTab, setActiveTab] = useState('dashboard');
   const [status, setStatus] = useState({
     state: 'OFFLINE',
     cycle: 0,
@@ -145,6 +147,23 @@ function App() {
             </div>
           </div>
         </div>
+
+        {/* Navigation Tabs */}
+        <div className="nav-tabs">
+          <button
+            className={`nav-tab ${activeTab === 'dashboard' ? 'active' : ''}`}
+            onClick={() => setActiveTab('dashboard')}
+          >
+            🎛️ Dashboard
+          </button>
+          <button
+            className={`nav-tab ${activeTab === 'store' ? 'active' : ''}`}
+            onClick={() => setActiveTab('store')}
+          >
+            🧩 Store
+          </button>
+        </div>
+
         <button className="avatar-btn">👁 Avatar</button>
       </header>
 
@@ -180,46 +199,52 @@ function App() {
           <SettingsPanel />
         </aside>
 
-        {/* Content */}
+        {/* Content - Conditional Rendering */}
         <div className="content">
-          {/* Stats Grid */}
-          <div className="stats-grid">
-            <div className="stat-card">
-              <div className="stat-label">State</div>
-              <div className="stat-value state" style={{ color: getStateColor(status.state) }}>
-                {status.state || 'IDLE'}
+          {activeTab === 'dashboard' ? (
+            <>
+              {/* Stats Grid */}
+              <div className="stats-grid">
+                <div className="stat-card">
+                  <div className="stat-label">State</div>
+                  <div className="stat-value state" style={{ color: getStateColor(status.state) }}>
+                    {status.state || 'IDLE'}
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-label">Cycle</div>
+                  <div className="stat-value cycle">{status.cycle}</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-label">Confidence</div>
+                  <div className="stat-value confidence">
+                    {((status.last_confidence || 0) * 100).toFixed(0)}%
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-label">Active Window</div>
+                  <div className="stat-value window">{status.active_window || 'None'}</div>
+                </div>
               </div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-label">Cycle</div>
-              <div className="stat-value cycle">{status.cycle}</div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-label">Confidence</div>
-              <div className="stat-value confidence">
-                {((status.last_confidence || 0) * 100).toFixed(0)}%
-              </div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-label">Active Window</div>
-              <div className="stat-value window">{status.active_window || 'None'}</div>
-            </div>
-          </div>
 
-          {/* Command Deck */}
-          <div className="command-deck">
-            <div className="card-title">Command Deck</div>
-            <form className="command-form" onSubmit={sendCommand}>
-              <input
-                className="command-input"
-                type="text"
-                placeholder="Enter command..."
-                value={command}
-                onChange={(e) => setCommand(e.target.value)}
-              />
-              <button className="send-btn" type="submit">Send</button>
-            </form>
-          </div>
+              {/* Command Deck */}
+              <div className="command-deck">
+                <div className="card-title">Command Deck</div>
+                <form className="command-form" onSubmit={sendCommand}>
+                  <input
+                    className="command-input"
+                    type="text"
+                    placeholder="Enter command..."
+                    value={command}
+                    onChange={(e) => setCommand(e.target.value)}
+                  />
+                  <button className="send-btn" type="submit">Send</button>
+                </form>
+              </div>
+            </>
+          ) : (
+            <SkillStore />
+          )}
         </div>
       </div>
     </div>
