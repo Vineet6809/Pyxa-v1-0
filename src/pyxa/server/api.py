@@ -15,6 +15,7 @@ from PyQt6.QtCore import QCoreApplication
 from pyxa.core.agent_loop import AgentLoop
 from pyxa.core.config import ConfigManager
 from pyxa.knowledge.watcher import librarian
+from pyxa.network.clawhub import clawhub
 
 # ═══════════════════════════════════════════════════════════════════════════
 # GLOBAL STATE
@@ -267,6 +268,26 @@ async def add_folder(request: FolderRequest):
 async def get_folders():
     """Get list of monitored folders."""
     return {"folders": list(librarian.monitored_paths), "count": librarian.handler.get_file_count() if hasattr(librarian.handler, 'get_file_count') else 0}
+
+# ═══════════════════════════════════════════════════════════════════════════
+# CLAWHUB STORE ENDPOINTS
+# ═══════════════════════════════════════════════════════════════════════════
+
+class InstallRequest(BaseModel):
+    skill_id: str
+
+@app.get("/store/search")
+async def search_store(q: str = ""):
+    """Search for community skills."""
+    return clawhub.search(q)
+
+@app.post("/store/install")
+async def install_skill(req: InstallRequest):
+    """Install a skill from ClawHub."""
+    result = clawhub.install(req.skill_id)
+    if result["status"] == "error":
+        raise HTTPException(status_code=400, detail=result["message"])
+    return result
 
 if __name__ == "__main__":
     import uvicorn
