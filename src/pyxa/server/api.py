@@ -289,6 +289,29 @@ async def install_skill(req: InstallRequest):
         raise HTTPException(status_code=400, detail=result["message"])
     return result
 
+# ═══════════════════════════════════════════════════════════════════════════
+# CONFIGURATION
+# ═══════════════════════════════════════════════════════════════════════════
+
+@app.get("/config")
+async def get_config():
+    """Get current configuration."""
+    return config_manager.config
+
+class NetworkConfigUpdate(BaseModel):
+    moltbook_enabled: bool
+
+class ConfigUpdate(BaseModel):
+    network: Optional[NetworkConfigUpdate] = None
+    # Add other sections as needed (ui, brain)
+
+@app.patch("/config")
+async def update_config(update: ConfigUpdate):
+    """Update configuration."""
+    if update.network:
+         config_manager.update_network(moltbook_enabled=update.network.moltbook_enabled)
+    return {"status": "success", "config": config_manager.config}
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)

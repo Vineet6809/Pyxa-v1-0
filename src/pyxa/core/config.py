@@ -53,10 +53,17 @@ class UIConfig:
 
 
 @dataclass
+class NetworkConfig:
+    """Configuration for Phase 16 Network features."""
+    moltbook_enabled: bool = False  # Opt-in Social Layer
+
+
+@dataclass
 class AppConfig:
     """Root configuration object."""
     brain: BrainConfig = field(default_factory=BrainConfig)
     ui: UIConfig = field(default_factory=UIConfig)
+    network: NetworkConfig = field(default_factory=NetworkConfig)
     
     # Metadata
     version: str = "1.0.0"
@@ -97,10 +104,12 @@ class ConfigManager:
             # Parse nested configs
             brain_data = data.get("brain", {})
             ui_data = data.get("ui", {})
+            network_data = data.get("network", {})
             
             self.config = AppConfig(
                 brain=BrainConfig(**brain_data),
                 ui=UIConfig(**ui_data),
+                network=NetworkConfig(**network_data),
                 version=data.get("version", "1.0.0")
             )
             logger.info(f"Config loaded: provider={self.config.brain.provider}")
@@ -117,6 +126,7 @@ class ConfigManager:
             data = {
                 "brain": asdict(self.config.brain),
                 "ui": asdict(self.config.ui),
+                "network": asdict(self.config.network),
                 "version": self.config.version
             }
             
@@ -142,6 +152,13 @@ class ConfigManager:
         for key, value in kwargs.items():
             if hasattr(self.config.ui, key):
                 setattr(self.config.ui, key, value)
+        self.save()
+
+    def update_network(self, **kwargs) -> None:
+        """Update Network configuration fields."""
+        for key, value in kwargs.items():
+            if hasattr(self.config.network, key):
+                setattr(self.config.network, key, value)
         self.save()
 
 

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import './index.css';
+import SettingsPanel from './components/SettingsPanel';
 
 const API_BASE = 'http://localhost:8000';
 
@@ -176,6 +177,7 @@ function App() {
               <span className="metric-value">{status.cycle}</span>
             </div>
           </div>
+          <SettingsPanel />
         </aside>
 
         {/* Content */}

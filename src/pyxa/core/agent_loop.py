@@ -54,6 +54,9 @@ import pyxa.skills.app_workflows
 # Community Skills
 import pyxa.skills.community.joke_of_day
 
+# Networking (Phase 16)
+from pyxa.network.moltbook import moltbook
+
 # pHash for verification
 try:
     import imagehash
@@ -690,6 +693,9 @@ class AgentLoop(QThread):
                     print(f"[AGENT]    Plan has {len(plan.steps)} steps. Executing...")
                     result = task_planner.execute_plan(plan)
                     print(f"[AGENT]    Plan Result: {result}")
+
+                    # Moltbook: Share Achievement
+                    moltbook.publish("ACHIEVEMENT", f"Completed Plan: {query}", {"plan_steps": len(plan.steps)})
                 else:
                     print(f"[AGENT]    Plan empty or error: {plan.error}")
                 
