@@ -1,9 +1,53 @@
 import { useState, useEffect } from 'react';
+import { appWindow, LogicalSize } from '@tauri-apps/api/window';
 import './index.css';
 import SettingsPanel from './components/SettingsPanel';
 import SkillStore from './components/SkillStore';
 
 const API_BASE = 'http://localhost:8000';
+
+// TitleBar Component
+function TitleBar({ miniMode, toggleMiniMode }) {
+  return (
+    <div className="titlebar" data-tauri-drag-region>
+      <div className="titlebar-drag-region">
+        {/* PyXA */}
+      </div>
+      <div className="window-controls">
+        <div className="window-btn" onClick={toggleMiniMode} title={miniMode ? "Expand" : "Mini Mode"}>
+          {miniMode ? '🗖' : '🗕'}
+        </div>
+        <div className="window-btn" onClick={() => appWindow.minimize()}>
+          <svg width="10" height="1" viewBox="0 0 10 1"><path d="M0 0h10v1H0z" fill="currentColor" /></svg>
+        </div>
+        <div className="window-btn" onClick={() => appWindow.toggleMaximize()}>
+          <svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 0h10v10H0V0zm1 1v8h8V1H1z" fill="currentColor" /></svg>
+        </div>
+        <div className="window-btn close" onClick={() => appWindow.close()}>
+          <svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 0h10L5 5l5 5H0l5-5L0 0z" fill="currentColor" /><path d="M1 0L0 1l4 4-4 4 1 1 4-4 4 4 1-1-4-4 4-4-1-1-4 4-4-4z" fill="currentColor" /></svg>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Mini Dashboard Component
+function MiniDashboard({ status, togglePause }) {
+  return (
+    <div className="mini-dashboard">
+      <div className="mini-status">
+        <span className="status-dot" style={{ backgroundColor: status.state === 'ACTING' ? '#10b981' : '#ef4444' }}></span>
+        <span className="mini-state">{status.state || 'OFFLINE'}</span>
+      </div>
+      <button
+        className={`mini-pause-btn ${status.paused ? 'paused' : 'running'}`}
+        onClick={togglePause}
+      >
+        {status.paused ? '▶' : '⏸'}
+      </button>
+    </div>
+  );
+}
 
 // Approval Modal Component
 function ApprovalModal() {
@@ -69,6 +113,7 @@ function ApprovalModal() {
 // Main App
 function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [miniMode, setMiniMode] = useState(false);
   const [status, setStatus] = useState({
     state: 'OFFLINE',
     cycle: 0,
@@ -78,7 +123,9 @@ function App() {
   });
   const [metrics, setMetrics] = useState({ uptime_seconds: 0, tokens_used: 0 });
   const [command, setCommand] = useState('');
+  const [avatarMode, setAvatarMode] = useState('floating');
 
+  // Polling for Status
   useEffect(() => {
     const interval = setInterval(async () => {
       try {
@@ -95,20 +142,79 @@ function App() {
     return () => clearInterval(interval);
   }, []);
 
+  // Avatar Focus Logic
+  useEffect(() => {
+    const handleFocus = () => {
+      if (!miniMode) { // Only do this in full mode
+        console.log("App focused - Docking Avatar");
+        setAvatarMode('docked');
+        updateAvatar('docked');
+      }
+    };
+
+    const handleBlur = () => {
+      // Optional: Undock on blur logic if needed
+    };
+
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('blur', handleBlur);
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, [miniMode]);
+
+  const updateAvatar = async (mode) => {
+    try {
+      await fetch(`${API_BASE}/control/avatar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          visible: true,
+          mode: mode
+        })
+      });
+    } catch (e) { console.error(e) }
+  };
+
+  const toggleAvatar = () => {
+    const newMode = avatarMode === 'docked' ? 'floating' : 'docked';
+    setAvatarMode(newMode);
+    updateAvatar(newMode);
+  };
+
   const togglePause = async () => {
-    const endpoint = status.paused ? '/control/resume' : '/control/pause';
-    await fetch(`${API_BASE}${endpoint}`, { method: 'POST' });
+    try {
+      const endpoint = status.paused ? '/control/resume' : '/control/pause';
+      await fetch(`${API_BASE}${endpoint}`, { method: 'POST' });
+    } catch (e) { console.error(e) }
+  };
+
+  const toggleMiniMode = async () => {
+    const newMode = !miniMode;
+    setMiniMode(newMode);
+
+    if (newMode) {
+      // Shrink
+      await appWindow.setSize(new LogicalSize(300, 120));
+    } else {
+      // Restore (Approx default size)
+      await appWindow.setSize(new LogicalSize(1000, 700));
+    }
   };
 
   const sendCommand = async (e) => {
     e.preventDefault();
     if (!command.trim()) return;
-    await fetch(`${API_BASE}/command`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ command })
-    });
-    setCommand('');
+    try {
+      await fetch(`${API_BASE}/command`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command })
+      });
+      setCommand('');
+    } catch (e) { console.error(e) }
   };
 
   const getStateColor = (state) => {
@@ -131,21 +237,25 @@ function App() {
     return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
+  if (miniMode) {
+    return (
+      <div className="app mini">
+        <TitleBar miniMode={true} toggleMiniMode={toggleMiniMode} />
+        <MiniDashboard status={status} togglePause={togglePause} />
+      </div>
+    );
+  }
+
   return (
     <div className="app">
+      <TitleBar miniMode={false} toggleMiniMode={toggleMiniMode} />
       <ApprovalModal />
 
       {/* Header */}
       <header className="header">
         <div className="header-left">
-          <div className="logo">P</div>
-          <div>
-            <div className="title">PYXA MISSION CONTROL</div>
-            <div className="subtitle">
-              <span className="status-dot" style={{ backgroundColor: getStateColor(status.state) }}></span>
-              {status.state?.toLowerCase() || 'offline'}
-            </div>
-          </div>
+          <div className="logo-box">P</div>
+          <div className="app-title">PyXA</div>
         </div>
 
         {/* Navigation Tabs */}
@@ -154,17 +264,22 @@ function App() {
             className={`nav-tab ${activeTab === 'dashboard' ? 'active' : ''}`}
             onClick={() => setActiveTab('dashboard')}
           >
-            🎛️ Dashboard
+            Dashboard
           </button>
           <button
             className={`nav-tab ${activeTab === 'store' ? 'active' : ''}`}
             onClick={() => setActiveTab('store')}
           >
-            🧩 Store
+            Store
           </button>
         </div>
 
-        <button className="avatar-btn">👁 Avatar</button>
+        <button
+          className="avatar-btn"
+          onClick={toggleAvatar}
+        >
+          {avatarMode === 'docked' ? '👁 Unhide Avatar' : '👁 Hide Avatar'}
+        </button>
       </header>
 
       {/* Main Layout */}
@@ -172,7 +287,7 @@ function App() {
         {/* Sidebar */}
         <aside className="sidebar">
           <div className="card">
-            <div className="card-title">Agent Control</div>
+            <div className="card-header">Agent Control</div>
             <button
               className={`pause-btn ${status.paused ? 'paused' : 'running'}`}
               onClick={togglePause}
@@ -182,7 +297,7 @@ function App() {
           </div>
 
           <div className="card">
-            <div className="card-title">Metrics</div>
+            <div className="card-header">Metrics</div>
             <div className="metric-row">
               <span className="metric-label">Tokens Used</span>
               <span className="metric-value">{metrics.tokens_used || 0}</span>
@@ -229,7 +344,7 @@ function App() {
 
               {/* Command Deck */}
               <div className="command-deck">
-                <div className="card-title">Command Deck</div>
+                <div className="card-header">Command Deck</div>
                 <form className="command-form" onSubmit={sendCommand}>
                   <input
                     className="command-input"

@@ -7,3 +7,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <App />
     </React.StrictMode>
 );
+
+window.addEventListener('error', (e) => {
+    alert("Runtime Error: " + e.message);
+});
+
+console.log("React Mounting...");

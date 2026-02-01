@@ -83,19 +83,37 @@ func _handle_message(json_str: String):
 
 func _handle_command(payload: Dictionary):
 	var cmd = payload.get("command", "")
+	var floating_controller = get_tree().get_first_node_in_group("avatar_controller")
+	var avatar = get_tree().get_first_node_in_group("avatar")
+
 	match cmd:
+		"dock_avatar":
+			if floating_controller:
+				# Move to the right side, clear of the dashboard text
+				# Assuming camera is at z=5 looking at 0,0
+				floating_controller.move_to(Vector3(3.5, -0.8, 0.0)) 
+				floating_controller.set_speed(0.5)
+			# Optional: Scale down
+			if avatar:
+				avatar.scale = Vector3(0.8, 0.8, 0.8)
+			print("Avatar docked")
+			
+		"float_avatar":
+			if floating_controller:
+				floating_controller.move_to(Vector3(0.0, 0.0, 0.0)) # Center
+				floating_controller.set_speed(2.0)
+			if avatar:
+				avatar.scale = Vector3(1.0, 1.0, 1.0)
+			print("Avatar floating")
+
 		"hide_avatar":
-			# Hide the avatar model
-			var avatar = get_tree().get_first_node_in_group("avatar")
-			if avatar:
-				avatar.visible = false
+			if avatar: avatar.visible = false
 			print("Avatar hidden")
+
 		"show_avatar":
-			# Show the avatar model
-			var avatar = get_tree().get_first_node_in_group("avatar")
-			if avatar:
-				avatar.visible = true
+			if avatar: avatar.visible = true
 			print("Avatar shown")
+
 		_:
 			print("Unknown command: %s" % cmd)
 

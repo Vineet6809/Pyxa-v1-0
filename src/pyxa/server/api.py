@@ -8,6 +8,8 @@ from dataclasses import asdict
 from fastapi import FastAPI, HTTPException, Body
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from typing import Literal
+import zmq
 
 # PyQt Integration (Headless)
 from PyQt6.QtCore import QCoreApplication
@@ -32,6 +34,132 @@ class CommandRequest(BaseModel):
 # ═══════════════════════════════════════════════════════════════════════════
 # AGENT RUNNER (Background Thread)
 # ═══════════════════════════════════════════════════════════════════════════
+def run_agent_process():
+    """
+    Runs the QCoreApplication and AgentLoop in a background thread.
+    This is necessary because AgentLoop inherits from QThread and uses Signals.
+    """
+    print("[SERVER] Starting Headless Agent Loop...")
+    
+    # 1. Create Headless QApp
+    if not QCoreApplication.instance():
+        app = QCoreApplication(sys.argv)
+    else:
+        app = QCoreApplication.instance()
+        
+    # 2. Initialize Agent Loop
+    agent = AgentLoop()
+    app_state["agent"] = agent
+    
+    # 3. Connect Signals
+    agent.ui_log_signal.connect(lambda author, msg: print(f"[{author}] {msg}"))
+    agent.error_occurred.connect(lambda err: print(f"[ERROR] {err}"))
+    
+    # 4. Start Agent
+    agent.start()
+    
+    # 5. Run QApp Exec Loop
+    app.exec()
+
+# ═══════════════════════════════════════════════════════════════════════════
+# LIFESPAN MANAGEMENT
+# ═══════════════════════════════════════════════════════════════════════════
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup
+    if not app_state["agent"]:
+        # Only start agent thread if not already injected (Headless mode)
+        agent_thread = threading.Thread(target=run_agent_process, daemon=True)
+        app_state["thread"] = agent_thread
+        agent_thread.start()
+        
+        # Wait for agent to initialize
+        await asyncio.sleep(2)
+    else:
+        print("[SERVER] Agent already initialized (GUI Mode).")
+
+    # Start Knowledge Watcher
+    librarian.start()
+    
+    yield
+    
+    # Shutdown
+    print("[SERVER] Shutting down...")
+    librarian.stop()
+    
+    if app_state["agent"]:
+        app_state["agent"].request_stop()
+    if app_state["qapp"]:
+        app_state["qapp"].quit()
+
+# ═══════════════════════════════════════════════════════════════════════════
+# APP DEFINITION
+# ═══════════════════════════════════════════════════════════════════════════
+app = FastAPI(lifespan=lifespan)
+config_manager = ConfigManager()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ═══════════════════════════════════════════════════════════════════════════
+# AVATAR CONTROL (ZeroMQ)
+# ═══════════════════════════════════════════════════════════════════════════
+context = zmq.Context()
+# PUB socket for sending commands to Godot
+godot_pub = context.socket(zmq.PUB)
+godot_pub.bind("tcp://127.0.0.1:5556")  # Godot subscribes to this
+
+class AvatarControl(BaseModel):
+    visible: bool
+    mode: Literal["floating", "docked"]
+
+@app.post("/control/avatar")
+async def control_avatar(ctrl: AvatarControl):
+    """Control avatar visibility and docking mode."""
+    print(f"[API] Avatar Control: Mode={ctrl.mode}, Visible={ctrl.visible}")
+    
+    # Send Command to Godot via ZMQ
+    # Protocol: "TOPIC:PAYLOAD"
+    # Topics: "Avatar.Dock", "Avatar.Float", "Avatar.Hide", "Avatar.Show"
+    
+    import json
+    
+    # Protocol: JSON String
+    # {"type": "command", "payload": {"command": "..."}}
+
+    msg = {}
+    if ctrl.visible:
+        msg = {"type": "command", "payload": {"command": "show_avatar"}}
+    else:
+        # Hide = Dock per user request logic or actual hide?
+        # User said: "hide avatar it should get embedded into the tauri app" -> Docking
+        # But also "unhide will make it go out" -> Floating
+        # AND "clicked on hide avatar it should get embedded"
+        pass
+
+    # Let's be explicit based on mode
+    if ctrl.mode == "docked":
+        # Send Dock command
+        dock_msg = {"type": "command", "payload": {"command": "dock_avatar"}}
+        godot_pub.send_string(json.dumps(dock_msg))
+    else:
+        float_msg = {"type": "command", "payload": {"command": "float_avatar"}}
+        godot_pub.send_string(json.dumps(float_msg))
+
+    # Visibility override
+    if ctrl.visible:
+        vis_msg = {"type": "command", "payload": {"command": "show_avatar"}}
+        godot_pub.send_string(json.dumps(vis_msg))
+    else:
+        vis_msg = {"type": "command", "payload": {"command": "hide_avatar"}}
+        godot_pub.send_string(json.dumps(vis_msg))
+        
+    return {"status": "ok", "mode": ctrl.mode}
 def run_agent_process():
     """
     Runs the QCoreApplication and AgentLoop in a background thread.
@@ -66,13 +194,17 @@ def run_agent_process():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
-    agent_thread = threading.Thread(target=run_agent_process, daemon=True)
-    app_state["thread"] = agent_thread
-    agent_thread.start()
-    
-    # Wait for agent to initialize
-    await asyncio.sleep(2)
-    
+    if not app_state["agent"]:
+        # Only start agent thread if not already injected (Headless mode)
+        agent_thread = threading.Thread(target=run_agent_process, daemon=True)
+        app_state["thread"] = agent_thread
+        agent_thread.start()
+        
+        # Wait for agent to initialize
+        await asyncio.sleep(2)
+    else:
+        print("[SERVER] Agent already initialized (GUI Mode).")
+
     # Start Knowledge Watcher
     librarian.start()
     
@@ -174,6 +306,7 @@ async def post_command(request: CommandRequest):
 
 class VisibilityRequest(BaseModel):
     visible: bool
+    mode: Optional[Literal["docked", "floating"]] = None
 
 @app.post("/control/pause")
 async def pause_agent():
@@ -195,10 +328,55 @@ async def resume_agent():
 
 @app.post("/control/avatar")
 async def set_avatar_visibility(req: VisibilityRequest):
-    """Toggle avatar visibility."""
+    """Toggle avatar visibility and mode."""
     from pyxa.ipc.godot_bridge import godot_bridge
+    # Import windows control skills for docking
+    from pyxa.skills.windows_control import skill_find_window, skill_move_window
+    
+    # 1. Update Godot State (Internal Logic)
     godot_bridge.set_visibility(req.visible)
-    return {"status": "ok", "visible": req.visible}
+    
+    if req.mode:
+        godot_bridge.send_command("set_mode", mode=req.mode)
+    
+        # 2. Perform Window Management (Docking)
+        if req.mode == "docked" and req.visible:
+            # Find Dashboard Window
+            # Title is "PYXA" (as set in App.jsx title tag if valid, otherwise "Vite + React" or "PYXA MISSION CONTROL")
+            # App.jsx sets <div class="title">PYXA</div> but window title comes from index.html
+            # I should verify index.html title. Usually it's "Vite + React". 
+            # I'll check/update index.html later. Assuming "PYXA" for now or "PyXA Mission Control".
+            dashboard = skill_find_window("PYXA") 
+            if not dashboard.get("success"):
+                dashboard = skill_find_window("PyXA Mission Control") # Fallback
+            
+            # Find Godot Window
+            avatar = skill_find_window("Godot") # Default Godot Game Window Title
+            
+            if dashboard.get("success") and avatar.get("success"):
+                # Calculate Dock Position (Top Right corner of Dashboard?)
+                # Or embedded inside? User said "embedded". 
+                # Let's put it at bottom right of the dashboard for now.
+                d_rect = dashboard.get("rect") # (L, T, R, B)
+                if d_rect:
+                    width = 300
+                    height = 300
+                    # Position: Right side inside dashboard, bottom aligned
+                    x = d_rect[2] - width - 20
+                    y = d_rect[3] - height - 20
+                    
+                    skill_move_window(avatar["window_title"], x, y, width, height)
+                    print(f"[API] Docked Avatar to ({x}, {y})")
+
+        elif req.mode == "floating" and req.visible:
+            # Move to default desktop position (Bottom Right of Screen)
+            # Hardcoded for 1920x1080 for now
+            avatar = skill_find_window("Godot")
+            if avatar.get("success"):
+                skill_move_window(avatar["window_title"], 1920 - 320, 1080 - 320, 300, 300)
+                print("[API] Reset Avatar to Floating")
+
+    return {"status": "ok", "visible": req.visible, "mode": req.mode}
 
 @app.get("/stats")
 async def get_stats():

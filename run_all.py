@@ -92,11 +92,11 @@ def run_frontend():
         print("[ORCHESTRATOR] ❌ Dashboard not found in ui/dashboard")
         return
 
-    # Use npm run dev (Vite) since Rust might not be installed
-    # This ensures the UI is served even if Tauri build fails
-    cmd = ["npm", "run", "dev"]
+    # Use npm run tauri dev to launch the actual window
+    # "npm run dev" only starts the server
+    cmd = ["npm", "run", "tauri", "dev"]
     # use shell=True on windows for npm
-    print("[ORCHESTRATOR] Face running at http://localhost:5173")
+    print("[ORCHESTRATOR] Launching Tauri Window...")
     p = subprocess.Popen(cmd, cwd=str(TAURI_DIR), shell=True)
     processes.append(p)
     # Vite runs indefinitely

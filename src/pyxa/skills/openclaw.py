@@ -30,6 +30,8 @@ def do_cool_thing(input_text: str) -> dict:
 
 import os
 import sys
+import yaml
+import re
 import logging
 import importlib.util
 from pathlib import Path
@@ -163,11 +165,35 @@ class SkillLoader:
             # Execute the module (this runs decorators)
             spec.loader.exec_module(module)
             
-            # 3. Validate __manifest__
-            if not hasattr(module, "__manifest__"):
-                raise ValueError("Missing __manifest__ dictionary")
-            
-            manifest = getattr(module, "__manifest__")
+            # 3. Validate __manifest__ (or parse YAML frontmatter)
+            if hasattr(module, "__manifest__"):
+                manifest = getattr(module, "__manifest__")
+            else:
+                # Attempt to parse YAML frontmatter from module docstring
+                docstring = module.__doc__
+                if docstring:
+                    try:
+                        pattern = r'^\s*---\n(.*?)\n---\s*$'
+                        match = re.search(pattern, docstring, re.DOTALL | re.MULTILINE)
+                        if match:
+                            yaml_text = match.group(1)
+                            manifest = yaml.safe_load(yaml_text)
+                            logger.info(f"[OpenClaw] Parsed YAML frontmatter for {module_name}")
+                        else:
+                             # Try relaxed pattern (start of docstring)
+                             if docstring.strip().startswith("---"):
+                                 parts = docstring.split("---")
+                                 if len(parts) >= 3:
+                                     manifest = yaml.safe_load(parts[1])
+                                 else:
+                                     raise ValueError("Invalid frontmatter format")
+                             else:
+                                 raise ValueError("No __manifest__ or frontmatter found")
+                    except Exception as e:
+                        raise ValueError(f"Failed to parse frontmatter: {e}")
+                else:
+                    raise ValueError("No __manifest__ or docstring found")
+
             if not isinstance(manifest, dict):
                 raise ValueError("__manifest__ must be a dictionary")
             
@@ -277,8 +303,8 @@ def load_community_skills(directory: str | Path = None) -> List[LoadedSkill]:
                    Defaults to `skills/community/` relative to project root.
     """
     if directory is None:
-        # Default path relative to this file's location
-        directory = Path(__file__).parent.parent.parent.parent / "skills" / "community"
+        # Default path relative to this file's location (src/pyxa/skills/community)
+        directory = Path(__file__).parent / "community"
     
     return skill_loader.load_skills(directory)
 

@@ -282,6 +282,35 @@ class WindowController:
         for child in control.GetChildren():
             self._collect_text_recursive(child, text_parts, depth + 1, max_depth)
 
+    def move_window(
+        self, 
+        window: auto.WindowControl, 
+        x: int, 
+        y: int, 
+        width: Optional[int] = None, 
+        height: Optional[int] = None
+    ) -> bool:
+        """Move and optionally resize a window."""
+        try:
+            if width and height:
+                window.Move(x, y)
+                window.Resize(width, height)
+            else:
+                window.Move(x, y)
+            print(f"[AUTOMATION] Moved window to ({x}, {y})")
+            return True
+        except Exception as e:
+            print(f"[AUTOMATION] Move error: {e}")
+            return False
+
+    def get_window_rect(self, window: auto.WindowControl) -> Optional[tuple]:
+        """Get window rectangle (x, y, right, bottom)."""
+        try:
+            rect = window.BoundingRectangle
+            return (rect.left, rect.top, rect.right, rect.bottom)
+        except Exception:
+            return None
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 # SINGLETON INSTANCE
@@ -295,6 +324,14 @@ def get_controller() -> WindowController:
         _controller = WindowController()
     return _controller
 
+
+# ═══════════════════════════════════════════════════════════════════════════
+# REGISTERED SKILLS (Exposed to LLM)
+# ═══════════════════════════════════════════════════════════════════════════
+
+# ═══════════════════════════════════════════════════════════════════════════
+# REGISTERED SKILLS (Exposed to LLM)
+# ═══════════════════════════════════════════════════════════════════════════
 
 # ═══════════════════════════════════════════════════════════════════════════
 # REGISTERED SKILLS (Exposed to LLM)
@@ -314,14 +351,39 @@ def skill_find_window(title_regex: str) -> Dict[str, Any]:
     window = controller.find_window(title_regex)
     
     if window:
+        rect = controller.get_window_rect(window)
         return {
             "success": True,
             "window_title": window.Name,
-            "window_handle": window.NativeWindowHandle
+            "window_handle": window.NativeWindowHandle,
+            "rect": rect
         }
     else:
         return {"success": False, "error": f"Window not found: {title_regex}"}
 
+@register_skill(
+    name="move_window",
+    description="Move valid window to x, y coordinates.",
+    safe=False
+)
+def skill_move_window(window_title: str, x: int, y: int, width: int = 0, height: int = 0) -> Dict[str, Any]:
+    """Move a window."""
+    if not UI_AUTOMATION_AVAILABLE:
+        return {"success": False, "error": "UI Automation not available"}
+        
+    controller = get_controller()
+    window = controller.find_window(window_title)
+    
+    if not window:
+         return {"success": False, "error": f"Window not found: {window_title}"}
+         
+    w = width if width > 0 else None
+    h = height if height > 0 else None
+    
+    success = controller.move_window(window, x, y, w, h)
+    return {"success": success}
+
+# ... existing skills ...
 
 @register_skill(
     name="click_ui_element",
@@ -402,6 +464,7 @@ __all__ = [
     "WindowController",
     "get_controller",
     "skill_find_window",
+    "skill_move_window",
     "skill_click_element", 
     "skill_read_window_text",
     "skill_type_in_field",

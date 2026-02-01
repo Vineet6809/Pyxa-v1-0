@@ -84,10 +84,49 @@ def main() -> None:
     
     app = QApplication(sys.argv)
     
-    # Launch Avatar Sidecar (Godot)
+    # 1. Initialize Agent Loop (The Brain)
+    from pyxa.core.agent_loop import AgentLoop
+    from pyxa.server.api import app as fastapi_app, app_state
+    
+    agent = AgentLoop()
+    app_state["agent"] = agent
+    app_state["qapp"] = app # Register GUI app instance
+    
+    # Connect Agent Signals
+    agent.ui_log_signal.connect(lambda author, msg: print(f"[{author}] {msg}"))
+    agent.error_occurred.connect(lambda err: print(f"[ERROR] {err}"))
+    
+    agent.start() # Start QThread
+    
+    # 2. Start Backend API (The Ears/Mouth)
+    import uvicorn
+    import threading
+    
+    def run_server():
+        print("[PyXA] Starting API Server on port 8000...")
+        config = uvicorn.Config(fastapi_app, host="0.0.0.0", port=8000, log_level="info")
+        server = uvicorn.Server(config)
+        # Critical: Disable signal handlers in background thread
+        # because signal.signal only works in Main Thread
+        # Use simple run() but avoid overwriting signals
+        # Actually server.run() calls install_signals unless we tell it not to?
+        # server.run() calls self.install_signal_handlers()
+        # There is no config option to disable it directly in Config init?
+        # Actually standard practice:
+        # Override install_signal_handlers to do nothing or call run in specific way?
+        # Wait, uvicorn.run has no signal param?
+        # Config has? No.
+        # But we can override the method on the instance.
+        server.install_signal_handlers = lambda: None
+        server.run()
+        
+    server_thread = threading.Thread(target=run_server, daemon=True)
+    server_thread.start()
+    
+    # 3. Launch Avatar Sidecar (Godot)
     _launch_avatar()
     
-    # Create and show the main window (sidecar panel)
+    # 4. Create and show the main window (sidecar panel)
     window = PyXAMainWindow()
     window.show()
     

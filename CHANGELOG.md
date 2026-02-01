@@ -64,6 +64,13 @@ All notable changes to the PyXA project will be documented in this file.
 ### Changed
 - **Architecture**: `HybridBrain` replaced by `BrainRouter` (circular dependency fix).
 
+### [0.3.0] - Phase 16: The Network
+- **ClawHub Protocol**: Secure skill package manager with YAML frontmatter parsing and permission validation.
+- **Moltbook Protocol**: Social layer event bus (opt-in) for agent achievements.
+- **Skill Store UI**: New dashboard tab with grid layout, search, and install flow.
+- **Tauri Integration**: Initialized Rust backend for native desktop capability (requires Visual Studio Build Tools).
+- **Core**: Added `NetworkConfig` and `SkillLoader` support for frontmatter.
+
 ### Phase 15: The Librarian (Desktop RAG)
 - **Knowledge Store**: Local Vector DB (LanceDB) with `fastembed` (ONNX) for zero-cloud embeddings.
 - **Librarian**: Background `watchdog` process to auto-ingest PDF/DOCX/Text files from monitored folders.

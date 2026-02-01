@@ -23,7 +23,9 @@
     },
     "bundle": {
       "active": true,
-      "icon": [],
+      "icon": [
+        "icons/icon.ico"
+      ],
       "identifier": "com.pyxa.mission-control",
       "targets": "all"
     },
@@ -32,12 +34,14 @@
     },
     "windows": [
       {
-        "title": "PyXA Mission Control",
-        "width": 800,
-        "height": 500,
+        "title": "PyXA",
+        "width": 1000,
+        "height": 700,
+        "minWidth": 800,
+        "minHeight": 600,
         "resizable": true,
         "fullscreen": false,
-        "transparent": true,
+        "transparent": false,
         "decorations": false,
         "alwaysOnTop": false,
         "center": true
