@@ -44,6 +44,7 @@ desktop.ini
 godot/.godot/
 godot/*.import
 godot/export_presets.cfg
+Godot_v4.6-stable_win64.exe 
 
 # Local config
 .env
