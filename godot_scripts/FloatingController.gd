@@ -33,8 +33,8 @@ func _process(delta):
 	# Usually driven by IPC updates setting 'target_position'
 	# Here we smoothly interpolate position
 	var desired_pos = target_position
-	# Override Y for procedural hover
-	desired_pos.y = initial_y + vertical_offset
+	# Override Y for procedural hover relative to current target height
+	desired_pos.y = target_position.y + vertical_offset
 	
 	# Move
 	var prev_pos = position

@@ -41,7 +41,7 @@ from PyQt6.QtCore import QThread, pyqtSignal, QMutex, QMutexLocker
 from pyxa.core.safety import safety_layer, is_kill_switch_engaged
 from pyxa.core.execution import ExecutionEngine
 from pyxa.vision import vision_engine, VisionMode
-from pyxa.brain.router import BrainRouter
+from pyxa.brain.llm import LlmEngine
 from pyxa.brain.prompts import SYSTEM_PROMPT, USER_PROMPT_TEMPLATE, DIAGNOSIS_PROMPT
 from pyxa.ipc.godot_bridge import godot_bridge, AgentState
 
@@ -175,7 +175,7 @@ class AgentLoop(QThread):
         self.ui_input_queue = queue.Queue()
         
         # Core subsystems
-        self._llm_engine = BrainRouter()
+        self._llm_engine = LlmEngine()
         self._execution_engine = ExecutionEngine()
         self._user_goal = "Observe and wait for instructions."  # Default goal
         
@@ -505,41 +505,14 @@ class AgentLoop(QThread):
         ]) if ui_elements else "No UI elements detected."
         
         # Fetch Memory Context (Phase 6)
-        from pyxa.memory import memory_manager
-        memory_query = self._context.voice_command if self._context.voice_command else self._user_goal
-        memories = memory_manager.search_similar(memory_query, limit=3)
-        
-        memory_context = ""
-        if memories:
-            memory_list = [f"- [{m['timestamp']}] {m['user_query']} -> {m['agent_action']}" for m in memories]
-            memory_context = "\n".join(memory_list)
-        else:
-            memory_context = "No relevant past memories found."
-            
-        # Fetch Knowledge Context (Phase 15 - RAG)
-        from pyxa.memory.vector_store import knowledge_store
-        knowledge_results = knowledge_store.query_knowledge(memory_query, k=3)
-        
-        knowledge_context = ""
-        if knowledge_results:
-            k_list = []
-            for k in knowledge_results: # type: ignore
-                # Truncate chunk text to avoid overflow
-                text = k['chunk_text'][:300].replace('\n', ' ')
-                k_list.append(f"- [FILE: {k['filename']}] {text}...")
-            knowledge_context = "\n".join(k_list)
-            print(f"[AGENT]    📚 KNOWLEDGE: Found {len(knowledge_results)} relevant chunks")
-        else:
-            knowledge_context = "No relevant documents found in knowledge base."
-
         self._context.semantic_context = USER_PROMPT_TEMPLATE.format(
             active_window=self._context.active_window,
             width=self._context.observation.get("width", 1920) if self._context.observation else 1920,
             height=self._context.observation.get("height", 1080) if self._context.observation else 1080,
             ocr_text=ocr_text[:2000] if ocr_text else "No text detected.",
             ui_elements=elements_str,
-            knowledge_context=knowledge_context,
-            memory_context=memory_context,
+            knowledge_context="Currently Disabled", # knowledge_context,
+            memory_context="Currently Disabled", # memory_context,
             user_goal=self._context.voice_command if self._context.voice_command else self._user_goal,
             previous_result="First cycle" if self._context.cycle_count == 1 else (
                 "Success" if self._context.verification_passed else "FAILED - Screen unchanged"

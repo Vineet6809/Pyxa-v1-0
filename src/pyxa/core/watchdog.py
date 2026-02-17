@@ -136,10 +136,13 @@ class SystemMonitor:
 
     def heal_godot(self):
         """Restart the Godot sidecar."""
-        logger.info("[Watchdog] Healing Avatar...")
-        try:
-            self._restart_godot()
-            self.godot_failures = 0
-            time.sleep(5)
-        except Exception as e:
-            logger.error(f"[Watchdog] Failed to heal avatar: {e}")
+        # logger.info("[Watchdog] Healing Avatar...")
+        # DISABLED: User requested Avatar Off.
+        logger.info("[Watchdog] Avatar is disabled. Skipping restart.")
+        return 
+        # try:
+        #     self._restart_godot()
+        #     self.godot_failures = 0
+        #     time.sleep(5)
+        # except Exception as e:
+        #     logger.error(f"[Watchdog] Failed to heal avatar: {e}")

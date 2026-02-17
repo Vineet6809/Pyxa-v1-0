@@ -32,19 +32,25 @@ function TitleBar({ miniMode, toggleMiniMode }) {
 }
 
 // Mini Dashboard Component
-function MiniDashboard({ status, togglePause }) {
+function MiniDashboard({ status, togglePause, lastLog }) {
   return (
-    <div className="mini-dashboard">
-      <div className="mini-status">
-        <span className="status-dot" style={{ backgroundColor: status.state === 'ACTING' ? '#10b981' : '#ef4444' }}></span>
-        <span className="mini-state">{status.state || 'OFFLINE'}</span>
+    <div className="mini-dashboard" data-tauri-drag-region>
+      <div className="mini-header-row">
+        <div className="mini-status">
+          <span className="status-dot" style={{ backgroundColor: status.state === 'ACTING' ? '#10b981' : '#ef4444' }}></span>
+          <span className="mini-state">{status.state || 'OFFLINE'}</span>
+        </div>
+        <button
+          className={`mini-pause-btn ${status.paused ? 'paused' : 'running'}`}
+          onClick={togglePause}
+          title={status.paused ? "Resume" : "Pause"}
+        >
+          {status.paused ? '▶' : '⏸'}
+        </button>
       </div>
-      <button
-        className={`mini-pause-btn ${status.paused ? 'paused' : 'running'}`}
-        onClick={togglePause}
-      >
-        {status.paused ? '▶' : '⏸'}
-      </button>
+      <div className="mini-log">
+        {lastLog || "Agent Idle"}
+      </div>
     </div>
   );
 }
@@ -110,6 +116,27 @@ function ApprovalModal() {
   );
 }
 
+// LogViewer Component
+function LogViewer({ logs }) {
+  return (
+    <div className="card log-viewer" style={{ flex: 1, minHeight: '200px', display: 'flex', flexDirection: 'column' }}>
+      <div className="card-header">Activity Feed</div>
+      <div className="logs-container" style={{ flex: 1, overflowY: 'auto', fontSize: '12px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+        {logs.length === 0 && <div style={{ color: '#64748b', fontStyle: 'italic', padding: '10px' }}>No activity yet...</div>}
+        {logs.map((log, i) => (
+          <div key={i} className="log-entry" style={{ display: 'flex', gap: '8px', borderBottom: '1px solid #334155', padding: '4px 0' }}>
+            <span style={{ color: '#64748b', minWidth: '60px' }}>{log.timestamp}</span>
+            <span style={{ color: log.author === 'User' ? '#38bdf8' : log.author === 'PyXA' ? '#22c55e' : '#f59e0b', fontWeight: 'bold' }}>
+              {log.author}:
+            </span>
+            <span style={{ color: '#e2e8f0' }}>{log.message}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // Main App
 function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -124,6 +151,7 @@ function App() {
   const [metrics, setMetrics] = useState({ uptime_seconds: 0, tokens_used: 0 });
   const [command, setCommand] = useState('');
   const [avatarMode, setAvatarMode] = useState('floating');
+  const [avatarVisible, setAvatarVisible] = useState(true); // Added missing state
 
   // Polling for Status
   useEffect(() => {
@@ -140,6 +168,30 @@ function App() {
       }
     }, 1000);
     return () => clearInterval(interval);
+  }, []);
+
+  // SSE Stream Listener
+  const [logs, setLogs] = useState([]);
+  const [lastLog, setLastLog] = useState("Waiting for agent...");
+
+  useEffect(() => {
+    const evtSource = new EventSource(`${API_BASE}/stream`);
+    evtSource.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        // Ignore trivial logs if needed, or filter
+        const logEntry = {
+          timestamp: new Date().toLocaleTimeString(),
+          author: data.author,
+          message: data.message
+        };
+        setLogs(prev => [logEntry, ...prev].slice(0, 50)); // Keep last 50
+        if (data.author === "Thought" || data.author === "PyXA") {
+          setLastLog(data.message);
+        }
+      } catch (e) { }
+    };
+    return () => evtSource.close();
   }, []);
 
   // Avatar Focus Logic
@@ -178,10 +230,19 @@ function App() {
     } catch (e) { console.error(e) }
   };
 
-  const toggleAvatar = () => {
-    const newMode = avatarMode === 'docked' ? 'floating' : 'docked';
-    setAvatarMode(newMode);
-    updateAvatar(newMode);
+  const toggleAvatar = async () => {
+    const newState = !avatarVisible;
+    setAvatarVisible(newState);
+    try {
+      await fetch(`${API_BASE}/control/avatar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ visible: newState, mode: newState ? 'floating' : 'docked' })
+      });
+    } catch (e) {
+      console.error('Failed to toggle avatar', e);
+      setAvatarVisible(!newState);
+    }
   };
 
   const togglePause = async () => {
@@ -241,7 +302,7 @@ function App() {
     return (
       <div className="app mini">
         <TitleBar miniMode={true} toggleMiniMode={toggleMiniMode} />
-        <MiniDashboard status={status} togglePause={togglePause} />
+        <MiniDashboard status={status} togglePause={togglePause} lastLog={lastLog} />
       </div>
     );
   }
@@ -252,8 +313,8 @@ function App() {
       <ApprovalModal />
 
       {/* Header */}
-      <header className="header">
-        <div className="header-left">
+      <header className="header" data-tauri-drag-region>
+        <div className="header-left" data-tauri-drag-region>
           <div className="logo-box">P</div>
           <div className="app-title">PyXA</div>
         </div>
@@ -272,13 +333,19 @@ function App() {
           >
             Store
           </button>
+          <button
+            className={`nav-tab ${activeTab === 'settings' ? 'active' : ''}`}
+            onClick={() => setActiveTab('settings')}
+          >
+            Settings
+          </button>
         </div>
 
         <button
           className="avatar-btn"
           onClick={toggleAvatar}
         >
-          {avatarMode === 'docked' ? '👁 Unhide Avatar' : '👁 Hide Avatar'}
+          {avatarVisible ? '👁 Hide Avatar' : '👁 Unhide Avatar'}
         </button>
       </header>
 
@@ -311,11 +378,13 @@ function App() {
               <span className="metric-value">{status.cycle}</span>
             </div>
           </div>
-          <SettingsPanel />
+
+          {/* Settings moved to Tab */}
         </aside>
 
         {/* Content - Conditional Rendering */}
-        <div className="content">
+        {/* Add 'with-avatar' class to reserve space on the right when avatar is visible */}
+        <div className={`content ${avatarVisible ? 'with-avatar' : ''}`}>
           {activeTab === 'dashboard' ? (
             <>
               {/* Stats Grid */}
@@ -342,6 +411,8 @@ function App() {
                 </div>
               </div>
 
+              <LogViewer logs={logs} />
+
               {/* Command Deck */}
               <div className="command-deck">
                 <div className="card-header">Command Deck</div>
@@ -357,12 +428,20 @@ function App() {
                 </form>
               </div>
             </>
-          ) : (
+          ) : activeTab === 'store' ? (
             <SkillStore />
+          ) : (
+            <div className="p-8 max-w-3xl mx-auto w-full">
+              <div className="mb-6">
+                <h2 className="text-2xl font-bold text-white mb-2">System Configuration</h2>
+                <p className="text-white/40">Manage Cloud Brain keys and Network preferences.</p>
+              </div>
+              <SettingsPanel />
+            </div>
           )}
         </div>
-      </div>
-    </div>
+      </div >
+    </div >
   );
 }
 

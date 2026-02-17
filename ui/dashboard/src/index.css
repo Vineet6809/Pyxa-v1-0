@@ -216,8 +216,10 @@ body {
   flex-direction: column;
   gap: 16px;
   overflow-y: auto;
-  min-width: 250px;
-  /* Prevent sidebar from squishing */
+  width: 280px;
+  min-width: 280px;
+  max-width: 280px;
+  /* Prevent sidebar from squishing or expanding */
   flex-shrink: 0;
 }
 
@@ -330,6 +332,12 @@ body {
   flex-direction: column;
   gap: 16px;
   overflow-y: auto;
+  transition: padding-right 0.3s ease;
+}
+
+/* Reserve space for Avatar on the right */
+.content.with-avatar {
+  padding-right: 320px;
 }
 
 .stats-grid {
@@ -472,4 +480,208 @@ body {
 .modal-btn.deny {
   background: rgba(255, 255, 255, 0.1);
   color: var(--text-main);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   SKILL STORE
+   ═══════════════════════════════════════════════════════════════════════════ */
+.skill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 24px;
+  padding-bottom: 24px;
+}
+
+.skill-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  transition: all 0.2s;
+  position: relative;
+  overflow: hidden;
+}
+
+.skill-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-primary);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+}
+
+.skill-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+}
+
+.skill-icon {
+  width: 48px;
+  height: 48px;
+  background: var(--bg-input);
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--accent-primary);
+}
+
+.skill-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.skill-description {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-mute);
+  line-height: 1.5;
+  flex: 1;
+}
+
+.skill-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-mute);
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.skill-install-btn {
+  width: 100%;
+  padding: 10px;
+  background: var(--accent-primary);
+  color: #0f172a;
+  border: none;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.skill-install-btn:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.skill-install-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.skill-install-btn.installed {
+  background: var(--bg-input);
+  color: var(--accent-success);
+}
+
+.store-search-container {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.store-search-input {
+  flex: 1;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.store-search-input:focus {
+  border-color: var(--accent-primary);
+}
+
+.store-search-btn {
+  background: var(--accent-primary);
+  color: #0f172a;
+  border: none;
+  padding: 0 20px;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  height: 42px;
+  /* Match input height roughly */
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   MINI MODE
+   ═══════════════════════════════════════════════════════════════════════════ */
+.app.mini {
+  background: var(--bg-panel);
+  border: 1px solid var(--accent-primary);
+}
+
+.mini-dashboard {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+}
+
+.mini-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.mini-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.mini-pause-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-mute);
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.mini-pause-btn:hover {
+  border-color: var(--text-main);
+  color: var(--text-main);
+}
+
+.mini-log {
+  font-size: 11px;
+  color: var(--text-mute);
+  background: rgba(0, 0, 0, 0.2);
+  padding: 4px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-left: 2px solid var(--accent-primary);
 }

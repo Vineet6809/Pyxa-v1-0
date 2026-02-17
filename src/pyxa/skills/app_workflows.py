@@ -172,6 +172,8 @@ def skill_watch_youtube(query: str) -> Dict[str, Any]:
             if results:
                 url = results[0]['href']
                 print(f"[DAEMON] Resolved via Web Search: {url}")
+        except ImportError:
+             print("[DAEMON] duckduckgo_search not installed. Skipping web resolution.")
         except Exception as e:
             print(f"[DAEMON] Web Search failed: {e}")
 
@@ -206,6 +208,8 @@ def skill_watch_youtube(query: str) -> Dict[str, Any]:
             results = DDGS().text(f"site:youtube.com/watch {clean_query}", max_results=1)
             if results:
                 url = results[0]['href']
+        except ImportError:
+            pass
         except Exception:
             pass
 

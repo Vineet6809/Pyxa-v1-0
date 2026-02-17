@@ -42,8 +42,38 @@ class SecretsManager:
         self._fernet = Fernet(self._key)
         self._cache: Dict[str, str] = {}
         self._load_secrets()
+        
+        # Load .env (Overwrites/Augments Secrets)
+        # We do NOT save .env values to secrets.enc to keep .env as source of truth if used.
+        # However, for get_secret to work, we need them in cache? 
+        # Better: Merge .env into cache temporarily?
+        self._load_env()
+        
         self._initialized = True
-        logger.info("[Secrets] SecretsManager initialized (Encrypted)")
+        logger.info("[Secrets] SecretsManager initialized (Encrypted + .env)")
+
+    def _load_env(self):
+        """Load variables from .env file."""
+        try:
+            from dotenv import load_dotenv, find_dotenv
+            load_dotenv()
+            
+            # Map known keys
+            env_keys = [
+                "GEMINI_API_KEY", "GROQ_API_KEY", "DEEPSEEK_API_KEY", "OPENAI_API_KEY"
+            ]
+            
+            for k in env_keys:
+                val = os.getenv(k)
+                if val and val.strip():
+                    if k not in self._cache or not self._cache[k]:
+                        self._cache[k] = val
+                        logger.info(f"[Secrets] Loaded {k} from .env")
+                        
+        except ImportError:
+            logger.warning("[Secrets] python-dotenv not installed. Skipping .env load.")
+        except Exception as e:
+            logger.error(f"[Secrets] Error loading .env: {e}")
 
     def _ensure_data_dir(self):
         if not os.path.exists(self.DATA_DIR):

@@ -187,132 +187,93 @@ class LocalBrain(BaseBrainProvider):
 # CLOUD BRAIN (OpenAI-compatible)
 # ============================================================================
 
+# ============================================================================
+# CLOUD BRAIN (Managed via Router)
+# ============================================================================
+
+from pyxa.brain.router import BrainRouter
+from pyxa.brain.memory import MemoryBank
+
 class CloudBrain(BaseBrainProvider):
-    """Cloud LLM using OpenAI-compatible API."""
+    """
+    Wrapper around the BrainSwitch to maintain compatibility.
+    Now supports Gemini (Action) and Kimi (Planning) via Router.
+    """
     
     def __init__(self):
-        self._client = None
+        self._router = BrainRouter()
+        self._memory = MemoryBank()
         self._last_tokens = (0, 0)
-        self._load_config()
-    
-    def _load_config(self):
-        """Load settings from config."""
-        config = get_config().config.brain
-        
-        # Phase 12: Secrets Manager Integration (Zero-Trust)
-        from pyxa.core.secrets import get_secret
-        
-        # Heuristic to find correct key
-        key = None
-        if "groq.com" in config.base_url:
-            key = get_secret("GROQ_API_KEY")
-        elif "deepseek" in config.base_url:
-            key = get_secret("DEEPSEEK_API_KEY")
-        elif "openai.com" in config.base_url:
-            key = get_secret("OPENAI_API_KEY")
-        elif "googleapis" in config.base_url: # Gemini
-            key = get_secret("GEMINI_API_KEY")
-            
-        # Fallback to config or override
-        self._api_key = key if key else config.api_key
-        
-        self._base_url = config.base_url
-        self._model = config.model
-        self._max_tokens = config.max_tokens
-        self._temperature = config.temperature
-        self._max_retries = config.max_retries
-        self._retry_delay = config.retry_delay
     
     def is_available(self) -> bool:
-        """Check if API key is configured."""
-        self._load_config()  # Refresh config
-        return bool(self._api_key)
-    
-    def _get_client(self):
-        """Lazy load OpenAI client."""
-        if self._client is None:
-            try:
-                from openai import OpenAI
-                self._client = OpenAI(
-                    api_key=self._api_key,
-                    base_url=self._base_url
-                )
-            except ImportError:
-                logger.error("openai package not installed. Run: pip install openai")
-                return None
-        return self._client
+        """Check if at least Gemini is available."""
+        # Simple check on the fast brain
+        return hasattr(self._router.gemini, 'model')
     
     def predict(self, system_prompt: str, user_query: str) -> Dict[str, Any]:
-        """Generate response using cloud API."""
-        self._load_config()  # Refresh in case settings changed
+        """
+        Generate response using the new Router logic.
+        """
+        # 1. Create minimal history from query
+        # future TODO: pass full history
+        history = [{"role": "user", "content": user_query}]
         
-        if not self.is_available():
-            return {"error": "CloudBrain: No API key configured"}
+        # 2. Retrieve Long-Term Memory (RAG)
+        try:
+            memories = self._memory.search(user_query)
+            if memories:
+                memory_text = "\n".join([f"- {m}" for m in memories])
+                system_prompt += f"\n\nRELEVANT PAST MEMORIES:\n{memory_text}"
+                logger.info(f"🧠 Injected {len(memories)} memories into context.")
+        except Exception as e:
+            logger.warning(f"Memory Retrieval Failed: {e}")
+
+        # 3. Determine Intent (Simple Heuristic for now)
+        task_type = "GENERAL"
+        lower_query = user_query.lower()
+        if "plan" in lower_query or "research" in lower_query or "think" in lower_query:
+            task_type = "PLANNING"
+            
+        # 3. Route via Smart Router (It handles pruning internally now)
+        response_text = self._router.predict(system_prompt, history, task_type)
         
-        client = self._get_client()
-        if not client:
-            return {"error": "CloudBrain: OpenAI client not available"}
-        
-        messages = [
-            {"role": "system", "content": system_prompt + "\nYou must respond with valid JSON only."},
-            {"role": "user", "content": user_query}
-        ]
-        
-        # Retry logic
-        last_error = None
-        for attempt in range(self._max_retries):
-            try:
-                response = client.chat.completions.create(
-                    model=self._model,
-                    messages=messages,
-                    max_tokens=self._max_tokens,
-                    temperature=self._temperature,
-                    response_format={"type": "json_object"}  # Force JSON mode if supported
-                )
-                
-                # Track tokens
-                if response.usage:
-                    self._last_tokens = (
-                        response.usage.prompt_tokens,
-                        response.usage.completion_tokens
-                    )
-                
-                content = response.choices[0].message.content
-                return self._parse_json(content)
-                
-            except Exception as e:
-                last_error = str(e)
-                logger.warning(f"[CloudBrain] Attempt {attempt+1} failed: {e}")
-                
-                # Exponential backoff
-                if attempt < self._max_retries - 1:
-                    time.sleep(self._retry_delay * (2 ** attempt))
-        
-        return {"error": f"CloudBrain failed after {self._max_retries} retries: {last_error}"}
-    
+        # 4. Parse JSON
+        return self._parse_json(response_text)
+
     def _parse_json(self, text: str) -> Dict[str, Any]:
-        """Parse JSON from response."""
-        if not text:
-            return {"error": "Empty response from Cloud"}
-        
+        """Extract JSON from response text."""
         # Handle markdown fences
-        text = text.strip()
-        if text.startswith("```json"):
-            text = text[7:]
-        if text.startswith("```"):
-            text = text[3:]
-        if text.endswith("```"):
-            text = text[:-3]
+        if "```json" in text:
+            start = text.find("```json") + 7
+            end = text.rfind("```")
+            text = text[start:end].strip()
+        elif "```" in text:
+            start = text.find("```") + 3
+            end = text.rfind("```")
+            text = text[start:end].strip()
+        
+        # Clean potential leading/trailing non-json chars
         text = text.strip()
         
         try:
             return json.loads(text)
-        except json.JSONDecodeError as e:
+        except json.JSONDecodeError:
+            # Fallback for simple text responses
+            if "{" in text and "}" in text:
+                 # Try to find the json block loosely
+                 try:
+                     start = text.find("{")
+                     end = text.rfind("}") + 1
+                     return json.loads(text[start:end])
+                 except:
+                     pass
+                     
             logger.error(f"[CloudBrain] Invalid JSON: {text[:100]}...")
-            return {"error": f"Invalid JSON: {e}", "raw": text}
+            return {"error": "Invalid JSON output", "raw": text, "thought": text}
     
     def get_token_usage(self) -> Tuple[int, int]:
-        return self._last_tokens
+        # TODO: Get actual usage from providers
+        return (0, 0)
 
 
 # ============================================================================

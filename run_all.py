@@ -156,12 +156,36 @@ if __name__ == "__main__":
     # Wait for backend to warm up
     time.sleep(2)
     
-    # 2. Start Godot (Process)
-    run_godot()
-    
-    # 3. Start Frontend (Main Thread or Thread? User said Thread 2)
+    # 2. Start Frontend (Face)
     t_frontend = threading.Thread(target=run_frontend, daemon=True)
     t_frontend.start()
+    
+    # Wait for Frontend to initialize (Visual Wait)
+    print("[ORCHESTRATOR] Waiting for App Window (PyXA)...")
+    import uiautomation as auto
+    
+    # Poll for window existence (Max 30s)
+    app_ready = False
+    for _ in range(60): # 30 seconds
+        try:
+            # Check for PyXA or Mission Control
+            win = auto.WindowControl(searchDepth=1, Name="PyXA")
+            if not win.Exists(0, 0):
+                 win = auto.WindowControl(searchDepth=1, Name="PyXA Mission Control")
+                 
+            if win.Exists(0, 0):
+                print("[ORCHESTRATOR] App Window detected!")
+                app_ready = True
+                break
+        except:
+            pass
+        time.sleep(0.5)
+        
+    if not app_ready:
+        print("[ORCHESTRATOR] ⚠️ App Window not detected in 30s. Launching Avatar anyway.")
+    
+    # 3. Start Godot (Body) [DISABLED BY USER REQUEST]
+    # run_godot()
     
     # 4. Start Watchdog
     monitor = SystemMonitor(

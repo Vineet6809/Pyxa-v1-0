@@ -80,7 +80,15 @@ class WindowController:
                         return window
             time.sleep(0.2)
         
-        print(f"[AUTOMATION] Window not found: {title_regex}")
+        print(f"[AUTOMATION] Window not found matching: {title_regex}")
+        
+        # Debug: List all visible top-level windows to help the user/developer
+        print("--- Available Windows ---")
+        for win in auto.GetRootControl().GetChildren():
+            if win.ControlType == auto.ControlType.WindowControl and win.Name:
+                 print(f" - '{win.Name}'")
+        print("-------------------------")
+        
         return None
     
     def get_focused_window(self) -> Optional[auto.WindowControl]:
@@ -292,13 +300,28 @@ class WindowController:
     ) -> bool:
         """Move and optionally resize a window."""
         try:
-            if width and height:
-                window.Move(x, y)
-                window.Resize(width, height)
-            else:
-                window.Move(x, y)
-            print(f"[AUTOMATION] Moved window to ({x}, {y})")
+            # Use MoveWindow which handles both pos and size efficiently
+            # Note: width/height might be 0 if not provided
+            current_rect = window.BoundingRectangle
+            w = width if width and width > 0 else (current_rect.right - current_rect.left)
+            h = height if height and height > 0 else (current_rect.bottom - current_rect.top)
+            
+            window.MoveWindow(x, y, w, h)
+            print(f"[AUTOMATION] Moved window '{window.Name}' to ({x}, {y}) [{w}x{h}]")
             return True
+        except AttributeError:
+             # Fallback for older uiautomation versions or different control types
+             try:
+                 # Try separate Move/Resize via TransformPattern (if available)
+                 transform = window.GetPattern(auto.PatternId.TransformPattern)
+                 if transform:
+                     transform.Move(x, y)
+                     if width and height:
+                         transform.Resize(width, height)
+                     print(f"[AUTOMATION] Moved window (TransformPattern) to ({x}, {y})")
+                     return True
+             except Exception as e2:
+                 print(f"[AUTOMATION] TransformPattern failed: {e2}")
         except Exception as e:
             print(f"[AUTOMATION] Move error: {e}")
             return False

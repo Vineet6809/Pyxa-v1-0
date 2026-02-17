@@ -37,9 +37,9 @@ class HearingSystem:
         
         # 1. Microphone Listener (Device 1 - Intel Array)
         try:
-            # We hardcoded Device 1 based on debug findings
+            # Reverting to Device 1 (Intel Array) as confirmed by test_ears.py
             mic_idx = 1
-            print(f"[EARS] Connecting to Microphone (Device {mic_idx})...")
+            print(f"[EARS] Connecting to Microphone (Device {mic_idx} - Intel Array)...")
             
             self.mic_source = sr.Microphone(device_index=mic_idx)
             
@@ -104,9 +104,14 @@ class HearingSystem:
             
             # print("[EARS] Transcribing...")
             # Use en-IN for Indian English / Hinglish support
+            print(f"[EARS] Sending {len(audio.get_raw_data())} bytes to Google...")
             text = recognizer.recognize_google(audio, language="en-IN")
+            print(f"[EARS] Google Response: '{text}'")
             
             if text:
+                # Wake Word Correction (Common Mishearings)
+                text = text.replace("Picture", "Pyxa").replace("Pixar", "Pyxa").replace("Pixel", "Pyxa")
+                
                 print(f"[EARS] HEARD: '{text}'")
                 logger.info(f"USER Detected: {text}")
                 self.command_queue.put((text, "USER"))

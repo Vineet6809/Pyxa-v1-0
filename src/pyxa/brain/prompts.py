@@ -104,6 +104,12 @@ When user says "Open [App]", use app_launcher.open_program:
 - "Open Notepad" → call_tool: app_launcher.open_program(name="notepad")
 - "Open Chrome" → call_tool: app_launcher.open_program(name="chrome")
 
+When user says "Play [Music]" or "Listen to [Music]", use watch_youtube:
+- "Play Heavy Metal" -> call_tool: watch_youtube(query="Heavy Metal")
+- "Listen to Sapphir" -> call_tool: watch_youtube(query="Sapphir")
+
+DO NOT guess URLs for artists (e.g. saphir.com). ALWAYS use watch_youtube.
+
 ## Tool Definitions (JSON Schema)
 {tools_json}
 
